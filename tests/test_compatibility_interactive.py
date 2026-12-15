@@ -44,6 +44,7 @@ class TestInteractive(unittest.TestCase):
         )
         self.assertIn("prism", lib.command.call_args.args[0][1])
 
+    @patch("lammpsparser.compatibility.interactive._open_library")
     def test_closes_on_failure(self, library):
         library.return_value.get_natoms.return_value = 0
         with tempfile.TemporaryDirectory() as d:

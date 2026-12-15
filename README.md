@@ -18,6 +18,14 @@ and [conda-forge](https://anaconda.org/conda-forge/lammpsparser):
 conda install -c conda-forge lammpsparser
 ```
 
+## Interactive calculations
+
+Install `lammpsparser[interactive]` with the LAMMPS Python bindings and a matching MPI runtime.
+The [interactive notebook](notebooks/interactive.ipynb) demonstrates both interfaces with an argon potential that needs no external data.
+
+- `lammps_interactive_interface_function` accepts the same arguments as `lammps_file_interface_function`. It ignores the executable command and returns LAMMPS screen text, parsed results and a crash flag. It uses temporary output files for trajectory sampling.
+- `LammpsInteractive` keeps a library session open and reads each frame in memory. Use `with LammpsInteractive(structure, potential, cores=1) as job:` and call `job.run()` to evaluate the current structure. After `job.calc_md(temperature=300, n_ionic_steps=10)`, each call advances another ten steps.
+
 ## Write LAMMPS structure 
 The `write_lammps_structure()` function is designed to write an `ase.atoms.Atoms` structure to an LAMMPS data file:
 ```python

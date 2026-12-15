@@ -219,6 +219,7 @@ jobs:
         shell: bash -l {0}
         timeout-minutes: 30
         env:
+          LAMMPS_TEST_CORES: "2"
           ASE_LAMMPSRUN_COMMAND: "mpiexec -n 2 lmp_mpi"
           # Both ranks share a runner. Avoid probing virtual RDMA devices.
           UCX_TLS: "self,sm"

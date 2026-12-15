@@ -21,6 +21,9 @@ def potential():
     )
 
 
+@unittest.skipUnless(
+    find_spec("lammps") and find_spec("pylammpsmpi"), "requires LAMMPS and pylammpsmpi"
+)
 class TestSession(unittest.TestCase):
     def test_validate_before_start(self):
         with LammpsInteractive(bulk("Al"), potential()) as job:

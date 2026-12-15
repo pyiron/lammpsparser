@@ -118,7 +118,12 @@ def lammps_interactive_interface_function(
         )
         screen = Path(tmp) / "screen"
         with closing(
-            _open_library(lammps_class=LammpsBase, directory=directory, screen=screen, log=Path(tmp) / "log.lammps")
+            _open_library(
+                lammps_class=LammpsBase,
+                directory=directory,
+                screen=screen,
+                log=Path(tmp) / "log.lammps",
+            )
         ) as lmp:
             if read_restart_file:
                 source = Path(restart_file).resolve()

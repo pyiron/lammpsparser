@@ -66,7 +66,7 @@ jobs:
       shell: bash -l {0}
       run: |
         echo -e "channels:\n  - conda-forge\n" > .condarc
-        echo -e "- coverage\n" >> .ci_support/environment.yml
+        echo -e "- coverage\n- pylammpsmpi >=0.5.0\n- lammps =*=*_mpi_mpich_*\n" >> .ci_support/environment.yml
     - name: Setup Mambaforge
       uses: conda-incubator/setup-miniconda@v4
       with:
@@ -79,7 +79,7 @@ jobs:
       timeout-minutes: 30
       run: |
         pip install . --no-deps --no-build-isolation
-        coverage run
+        ASE_LAMMPSRUN_COMMAND=lmp_mpi coverage run
         coverage xml
     - name: Upload coverage reports to Codecov
       uses: codecov/codecov-action@v5
@@ -148,7 +148,7 @@ jobs:
     - name: Pip check
       shell: bash -l {0}
       run: |
-        pip install tomlkit
+        pip install tomlkit "pylammpsmpi>=0.5.0"
         python .ci_support/check.py
         cat pyproject.toml
         pip install . --no-deps --no-build-isolation

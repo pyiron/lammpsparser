@@ -4,6 +4,7 @@ from lammpsparser.compatibility.file import (
     lammps_file_initialization,
     lammps_file_interface_function,
 )
+from lammpsparser.compatibility.interactive import lammps_interactive_interface_function
 from lammpsparser.output import parse_lammps_output as parse_lammps_output_files
 from lammpsparser.potential import (
     get_potential_by_name,
@@ -32,6 +33,7 @@ __all__ = [
     "get_potential_dataframe",
     "lammps_file_initialization",
     "lammps_file_interface_function",
+    "lammps_interactive_interface_function",
     "parse_lammps_output_files",
     "validate_potential_dataframe",
     "write_lammps_structure",

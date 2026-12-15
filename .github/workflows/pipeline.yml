@@ -66,7 +66,8 @@ jobs:
       shell: bash -l {0}
       run: |
         echo -e "channels:\n  - conda-forge\n" > .condarc
-        echo -e "- coverage\n- pylammpsmpi >=0.5.0\n- lammps =*=*_mpi_openmpi_*\n" >> .ci_support/environment.yml
+        echo "- coverage" >> .ci_support/environment.yml
+        tail --lines=+4 .ci_support/environment-integration-openmpi.yml >> .ci_support/environment.yml
     - name: Setup Mambaforge
       uses: conda-incubator/setup-miniconda@v4
       with:
@@ -148,7 +149,7 @@ jobs:
     - name: Pip check
       shell: bash -l {0}
       run: |
-        pip install tomlkit "pylammpsmpi>=0.5.0"
+        pip install tomlkit
         python .ci_support/check.py
         cat pyproject.toml
         pip install . --no-deps --no-build-isolation

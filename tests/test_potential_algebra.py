@@ -1,5 +1,5 @@
 import pytest
-from potential_algebra import LennardJones, EAMAlloy, ValidationError
+from lammpsparser.potential_algebra import LennardJones, EAMAlloy, ValidationError
 class AtomsStub:
     arrays={}
     def get_chemical_symbols(self): return ['Ni','Al','Ar']

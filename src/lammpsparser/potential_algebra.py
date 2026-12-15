@@ -1,23 +1,46 @@
-"""Composable LAMMPS potential definitions (metal units)."""
+"""Composable LAMMPS potential definitions in metal units.
+
+The expression API combines pair and many-body potentials, validates that all
+interactions in an atomic structure are covered, and compiles the result to
+``pair_style`` and ``pair_coeff`` commands.
+"""
 
 from __future__ import annotations
+
 from dataclasses import dataclass
 from itertools import combinations_with_replacement
 from pathlib import Path
+from types import NotImplementedType
 from typing import ClassVar
 import math
+
+from ase.atoms import Atoms
 from pydantic import BaseModel, ConfigDict, PositiveFloat, Field, model_validator
 
 
 class ValidationError(ValueError):
-    pass
+    """Raised when a potential expression cannot be compiled safely."""
 
 
-def pair(a, b):
-    return tuple(sorted((a, b)))
+def pair(a: str, b: str) -> tuple[str, str]:
+    """Return a normalized, order-independent pair of species."""
+    first, second = sorted((a, b))
+    return first, second
 
 
-def token(value):
+def token(value: object) -> str:
+    """Convert a value to a valid, quoted LAMMPS command token.
+
+    Args:
+        value: Scalar value to format as a LAMMPS token.
+
+    Returns:
+        The value represented as an unquoted or double-quoted LAMMPS token.
+
+    Raises:
+        ValidationError: If the value contains characters unsupported in an
+            unquoted or double-quoted token.
+    """
     s = str(value)
     if not s or any(c in s for c in "\n\r\"'#$&\\"):
         raise ValidationError(f"Unsupported LAMMPS token: {s!r}")
@@ -25,17 +48,22 @@ def token(value):
 
 
 class Expression:
-    def __or__(self, other):
+    """Base class for composable potential expressions."""
+
+    def __or__(self, other: object) -> Expression | NotImplementedType:
+        """Combine two expressions without allowing overlapping assignments."""
         if not isinstance(other, Expression):
             return NotImplemented
         return Binary(self, other, "|")
 
-    def __add__(self, other):
+    def __add__(self, other: object) -> Expression | NotImplementedType:
+        """Overlay two potential expressions."""
         if not isinstance(other, Expression):
             return NotImplemented
         return Binary(self, other, "+")
 
-    def __mul__(self, factor):
+    def __mul__(self, factor: object) -> Expression | NotImplementedType:
+        """Scale a potential expression by a finite numeric weight."""
         if not isinstance(factor, (int, float)):
             return NotImplemented
         if not math.isfinite(factor):
@@ -44,15 +72,36 @@ class Expression:
 
     __rmul__ = __mul__
 
-    def validate(self, atoms, *, check_files=True):
+    def validate(self, atoms: Atoms, *, check_files: bool = True) -> None:
+        """Validate the expression against an atomic structure.
+
+        Args:
+            atoms: Atomic structure containing the chemical symbols to resolve.
+            check_files: Whether to require paths of file-based potentials to
+                exist.
+        """
         self.to_lammps(atoms, check_files=check_files)
 
-    def to_lammps(self, atoms, *, check_files=True):
+    def to_lammps(
+        self, atoms: Atoms, *, check_files: bool = True
+    ) -> LammpsModel:
+        """Compile the expression into a LAMMPS model.
+
+        Args:
+            atoms: Atomic structure containing the chemical symbols to resolve.
+            check_files: Whether to require paths of file-based potentials to
+                exist.
+
+        Returns:
+            Compiled LAMMPS pair style, coefficients, and data-writer model.
+        """
         return compile_expression(self, atoms, check_files=check_files)
 
 
 @dataclass(frozen=True)
 class Binary(Expression):
+    """Binary operation combining two potential expressions."""
+
     left: Expression
     right: Expression
     op: str
@@ -60,80 +109,105 @@ class Binary(Expression):
 
 @dataclass(frozen=True)
 class Scale(Expression):
+    """Potential expression scaled by a numeric weight."""
+
     child: Expression
     factor: float
 
 
 @dataclass(frozen=True)
 class Assignment(Expression):
+    """Potential assigned to a pair or a multi-species subsystem."""
+
     potential: Potential
     species: tuple[str, ...]
     subsystem: bool
 
 
 class Potential(BaseModel, Expression):
+    """Base Pydantic model for a LAMMPS potential definition."""
+
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
     style: ClassVar[str]
     many_body: ClassVar[bool] = False
 
-    def on_pair(self, a: str, b: str):
+    def on_pair(self, a: str, b: str) -> Assignment:
+        """Assign the potential to one pair of species."""
         if self.many_body:
             raise ValidationError("Many-body potentials require on_species()")
         return Assignment(self, (a, b), False)
 
-    def on_species(self, *species: str):
+    def on_species(self, *species: str) -> Assignment:
+        """Assign the potential to a unique set of species."""
         if not species or len(set(species)) != len(species):
             raise ValidationError("Species must be nonempty and unique")
         return Assignment(self, species, True)
 
-    def settings(self):
+    def settings(self) -> tuple[object, ...]:
+        """Return arguments for the LAMMPS ``pair_style`` command."""
         raise NotImplementedError
 
-    def coefficients(self, a, b):
+    def coefficients(self, a: str, b: str) -> tuple[object, ...]:
+        """Return coefficients for a pair of species."""
         raise NotImplementedError
 
 
 class LennardJones(Potential):
+    """Shifted Lennard-Jones 12-6 potential using the ``lj/cut`` style."""
+
     style = "lj/cut"
     epsilon: float = Field(ge=0)
     sigma: PositiveFloat
     cutoff: PositiveFloat
 
-    def settings(self):
+    def settings(self) -> tuple[float, ...]:
+        """Return the interaction cutoff."""
         return (self.cutoff,)
 
-    def coefficients(self, a, b):
+    def coefficients(self, a: str, b: str) -> tuple[float, float]:
+        """Return epsilon and sigma for a pair of species."""
         return (self.epsilon, self.sigma)
 
 
 class EAMAlloy(Potential):
+    """Embedded-atom potential using the ``eam/alloy`` file format."""
+
     style = "eam/alloy"
     many_body = True
     file: Path
     elements: tuple[str, ...] | None = None
 
-    def settings(self):
+    def settings(self) -> tuple[object, ...]:
+        """Return settings for the pair style (none for EAM/alloy)."""
         return ()
 
-    def mapping(self, species, selected):
+    def mapping(
+        self, species: tuple[str, ...], selected: tuple[str, ...]
+    ) -> tuple[object, ...]:
+        """Map selected structure species to entries in the EAM file."""
         return (self.file.resolve(), *(s if s in selected else "NULL" for s in species))
 
 
 class ZBL(Potential):
+    """Ziegler-Biersack-Littmark potential using the ``zbl`` style."""
+
     style = "zbl"
     inner: float = Field(ge=0)
     outer: PositiveFloat
 
     @model_validator(mode="after")
-    def check_cutoffs(self):
+    def check_cutoffs(self) -> ZBL:
+        """Validate that the inner cutoff is lower than the outer cutoff."""
         if self.inner >= self.outer:
             raise ValueError("inner must be less than outer")
         return self
 
-    def settings(self):
+    def settings(self) -> tuple[float, float]:
+        """Return the inner and outer cutoffs."""
         return (self.inner, self.outer)
 
-    def coefficients(self, a, b):
+    def coefficients(self, a: str, b: str) -> tuple[int, int]:
+        """Return atomic numbers for a pair of species."""
         from ase.data import atomic_numbers
 
         return (atomic_numbers[a], atomic_numbers[b])
@@ -141,13 +215,34 @@ class ZBL(Potential):
 
 @dataclass
 class Term:
+    """A resolved potential term and the interactions it covers."""
+
     potential: Potential
     pairs: set[tuple[str, str]]
     selected: tuple[str, ...]
     weight: float = 1.0
 
 
-def flatten(expr, species, weight=1.0):
+def flatten(
+    expr: Expression,
+    species: tuple[str, ...],
+    weight: float = 1.0,
+) -> list[Term]:
+    """Resolve a potential expression into weighted interaction terms.
+
+    Args:
+        expr: Potential expression to resolve.
+        species: Ordered chemical symbols present in the structure.
+        weight: Combined scaling weight inherited from parent expressions.
+
+    Returns:
+        Resolved potential terms.
+
+    Raises:
+        ValidationError: If assignments overlap, name unknown species, or
+            select species unsupported by an EAM potential.
+        TypeError: If the expression contains an unsupported node.
+    """
     if isinstance(expr, Scale):
         return flatten(expr.child, species, weight * expr.factor)
     if isinstance(expr, Binary):
@@ -185,16 +280,24 @@ def flatten(expr, species, weight=1.0):
 
 @dataclass(frozen=True)
 class LammpsModel:
-    atoms: object
+    """Compiled LAMMPS pair commands and the associated atomic structure."""
+
+    atoms: Atoms
     species: tuple[str, ...]
     pair_style: str
     pair_coeff: tuple[str, ...]
 
     @property
-    def commands(self):
+    def commands(self) -> str:
+        """Return the complete pair-style and pair-coefficient command block."""
         return "\n".join((self.pair_style, *self.pair_coeff)) + "\n"
 
-    def write_data(self, path):
+    def write_data(self, path: str | Path) -> None:
+        """Write the atomic structure as a LAMMPS data file.
+
+        Args:
+            path: Destination path for the LAMMPS data file.
+        """
         from ase.io import write
 
         write(
@@ -207,7 +310,20 @@ class LammpsModel:
             units="metal",
         )
 
-    def write_input(self, path, data_file="structure.data", *, run_zero=True):
+    def write_input(
+        self,
+        path: str | Path,
+        data_file: str | Path = "structure.data",
+        *,
+        run_zero: bool = True,
+    ) -> None:
+        """Write a minimal LAMMPS input script.
+
+        Args:
+            path: Destination path for the input script.
+            data_file: LAMMPS data-file name referenced by the script.
+            run_zero: Whether to append ``run 0`` after reading the structure.
+        """
         boundary = " ".join("p" if x else "f" for x in self.atoms.pbc)
         Path(path).write_text(
             f"units metal\natom_style atomic\nboundary {boundary}\nread_data {token(data_file)}\n"
@@ -215,7 +331,8 @@ class LammpsModel:
             + ("run 0\n" if run_zero else "")
         )
 
-    def runtime_validate(self):
+    def runtime_validate(self) -> None:
+        """Write temporary files and run the model with LAMMPS once."""
         from tempfile import TemporaryDirectory
         from lammps import lammps
 
@@ -228,7 +345,26 @@ class LammpsModel:
                 lmp.file(str(script))
 
 
-def compile_expression(expr, atoms, *, check_files=True):
+def compile_expression(
+    expr: Expression,
+    atoms: Atoms,
+    *,
+    check_files: bool = True,
+) -> LammpsModel:
+    """Compile a potential expression for an atomic structure.
+
+    Args:
+        expr: Potential expression or potential assignment to compile.
+        atoms: Atomic structure defining the interaction species.
+        check_files: Whether to verify that file-based potential paths exist.
+
+    Returns:
+        Compiled LAMMPS pair-style commands and coefficients.
+
+    Raises:
+        ValidationError: If the structure or expression is incomplete or
+            internally inconsistent.
+    """
     species = tuple(sorted(set(atoms.get_chemical_symbols())))
     if not species:
         raise ValidationError("Empty structure")

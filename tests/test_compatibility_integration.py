@@ -41,7 +41,7 @@ class TestLammpsIntegration(unittest.TestCase):
             shutil.rmtree(self.working_directory)
 
     def test_lammps_integration(self):
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_directory,
             structure=self.structure,
             potential=self.potential,

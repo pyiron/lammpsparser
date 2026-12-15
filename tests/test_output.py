@@ -610,7 +610,7 @@ class TestLammpsOutput(unittest.TestCase):
 
     def test_mean_values_non_ortho(self):
         cell = np.array([[1, 1, 0], [0, 1, 0], [0, 0, 1]])
-        generic_keys_lst, pressure_dict, df = _collect_output_log(
+        generic_keys_lst, pressure_dict, _df = _collect_output_log(
             file_name=os.path.join(
                 self.static_folder, "mean_values_non_ortho", "log.lammps"
             ),
@@ -618,17 +618,17 @@ class TestLammpsOutput(unittest.TestCase):
         )
         self.assertTrue("mean_foo" in generic_keys_lst)
         self.assertTrue("mean_bar" in generic_keys_lst)
-        self.assertTrue("mean_pressures" in pressure_dict.keys())
+        self.assertTrue("mean_pressures" in pressure_dict)
 
     def test_mean_values_ortho_prism(self):
         # Use ortho prism to cover lines 311-312 (mean_pressures rotation with ortho cell)
         structure = bulk("Al", a=4.0, cubic=True)
         ortho_prism = UnfoldingPrism(cell=structure.cell)
-        generic_keys_lst, pressure_dict, df = _collect_output_log(
+        _generic_keys_lst, pressure_dict, _df = _collect_output_log(
             file_name=os.path.join(self.static_folder, "mean_values", "log.lammps"),
             prism=ortho_prism,
         )
-        self.assertTrue("mean_pressures" in pressure_dict.keys())
+        self.assertTrue("mean_pressures" in pressure_dict)
 
     def test_parse_output_with_computes(self):
         # Cover line 95: computes in dump (mean_dump/dump.out has c_test column)

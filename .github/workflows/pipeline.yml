@@ -271,8 +271,7 @@ jobs:
         env:
           ASE_LAMMPSRUN_COMMAND: "mpiexec -n 2 lmp_mpi"
           # Both MPI ranks run on the same hosted runner.
-          UCX_TLS: "self,tcp"
-          UCX_NET_DEVICES: "lo"
+          UCX_TLS: "self,sm"
 
   unittest_old:
     needs: [black]

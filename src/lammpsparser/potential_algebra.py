@@ -7,12 +7,12 @@ interactions in an atomic structure are covered, and compiles the result to
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from itertools import combinations_with_replacement
 from pathlib import Path
 from types import NotImplementedType
 from typing import ClassVar, Literal
-import math
 
 from ase.atoms import Atoms
 from pydantic import (
@@ -89,9 +89,7 @@ class Expression:
         """
         self.to_lammps(atoms, check_files=check_files)
 
-    def to_lammps(
-        self, atoms: Atoms, *, check_files: bool = True
-    ) -> LammpsModel:
+    def to_lammps(self, atoms: Atoms, *, check_files: bool = True) -> LammpsModel:
         """Compile the expression into a LAMMPS model.
 
         Args:
@@ -257,9 +255,7 @@ class PACE(Potential):
             algorithm = (
                 "product"
                 if self.product
-                else "recursive"
-                if self.recursive
-                else self.algorithm
+                else "recursive" if self.recursive else self.algorithm
             )
             if algorithm is not None:
                 result.append(algorithm)
@@ -408,6 +404,7 @@ class LammpsModel:
     def runtime_validate(self) -> None:
         """Write temporary files and run the model with LAMMPS once."""
         from tempfile import TemporaryDirectory
+
         from lammps import lammps
 
         with TemporaryDirectory() as d:
@@ -490,6 +487,7 @@ def compile_expression(
         raise ValidationError(
             "Single scaled substyle is not supported by this compiler"
         )
+
     def effective_style(p: Potential) -> str:
         if isinstance(p, PACE) and p.extrapolation:
             return "pace/extrapolation"

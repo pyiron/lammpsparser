@@ -79,7 +79,7 @@ jobs:
       timeout-minutes: 30
       run: |
         pip install . --no-deps --no-build-isolation
-        ASE_LAMMPSRUN_COMMAND=lmp_mpi coverage run
+        ASE_LAMMPSRUN_COMMAND=lmp_mpi LAMMPS_TEST_CORES=2 coverage run
         coverage xml
     - name: Upload coverage reports to Codecov
       uses: codecov/codecov-action@v5

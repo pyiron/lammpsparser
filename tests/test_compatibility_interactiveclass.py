@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from importlib.util import find_spec
@@ -49,7 +50,12 @@ class TestPersistentLibrary(unittest.TestCase):
         self.work = self.enterContext(tempfile.TemporaryDirectory())
         self.atoms = bulk("Al", cubic=True)
         self.job = self.enterContext(
-            LammpsInteractive(self.atoms, potential(), self.work)
+            LammpsInteractive(
+                self.atoms,
+                potential(),
+                self.work,
+                cores=int(os.getenv("LAMMPS_TEST_CORES", "1")),
+            )
         )
 
     def test_edit_atoms(self):

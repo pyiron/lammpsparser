@@ -255,7 +255,9 @@ class PACE(Potential):
             algorithm = (
                 "product"
                 if self.product
-                else "recursive" if self.recursive else self.algorithm
+                else "recursive"
+                if self.recursive
+                else self.algorithm
             )
             if algorithm is not None:
                 result.append(algorithm)
@@ -481,7 +483,11 @@ def compile_expression(
     mode = (
         "hybrid/scaled"
         if scaled
-        else "hybrid/overlay" if overlay else "hybrid" if len(groups) > 1 else None
+        else "hybrid/overlay"
+        if overlay
+        else "hybrid"
+        if len(groups) > 1
+        else None
     )
     if mode and len(groups) == 1:
         raise ValidationError(

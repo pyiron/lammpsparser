@@ -124,7 +124,7 @@ class TestCompatibilityFile(unittest.TestCase):
             n_ionic_steps=1000,
             n_print=100,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=get_potential_by_name(
@@ -194,7 +194,7 @@ class TestCompatibilityFile(unittest.TestCase):
             n_ionic_steps=n_ionic_steps,
             n_print=n_print,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, _parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=get_potential_by_name(
@@ -228,7 +228,7 @@ class TestCompatibilityFile(unittest.TestCase):
             n_ionic_steps=n_ionic_steps,
             n_print=n_print,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, _parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=get_potential_by_name(
@@ -255,7 +255,7 @@ class TestCompatibilityFile(unittest.TestCase):
             n_ionic_steps=950,
             n_print=100,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, _parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=get_potential_by_name(
@@ -333,7 +333,7 @@ class TestCompatibilityFile(unittest.TestCase):
             potential_name=self.potential,
             resource_path=os.path.join(self.static_path, "potential"),
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=pandas.DataFrame({k: [potential[k]] for k in potential.keys()}),
@@ -377,7 +377,7 @@ class TestCompatibilityFile(unittest.TestCase):
             temperature=500.0,
             n_print=100,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -420,7 +420,7 @@ class TestCompatibilityFile(unittest.TestCase):
             temperature=500.0,
             n_print=100,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -461,7 +461,7 @@ class TestCompatibilityFile(unittest.TestCase):
 
     def test_calc_md_nvt_langevin(self):
         md_input = CalcMDInput(temperature=500.0, n_print=100, langevin=True)
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -533,7 +533,7 @@ class TestCompatibilityFile(unittest.TestCase):
             "\npair_modify shift yes\n",
         ]
         element_lst = ["Al", "Ca", "O", "Si"]
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=pandas.DataFrame(
@@ -597,7 +597,7 @@ class TestCompatibilityFile(unittest.TestCase):
             self.assertIn(line, content)
 
     def test_calc_static(self):
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -637,7 +637,7 @@ class TestCompatibilityFile(unittest.TestCase):
             n_print=100,
             max_iter=20,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -677,7 +677,7 @@ class TestCompatibilityFile(unittest.TestCase):
         minimize_input = CalcMinimizeInput(
             pressure=0.0,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -718,7 +718,7 @@ class TestCompatibilityFile(unittest.TestCase):
         minimize_input = CalcMinimizeInput(
             pressure=[0.0, 0.0, 0.0],
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -762,7 +762,7 @@ class TestCompatibilityFile(unittest.TestCase):
             n_ionic_steps=1000,
             n_print=100,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, _parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -787,7 +787,7 @@ class TestCompatibilityFile(unittest.TestCase):
             n_ionic_steps=1000,
             n_print=100,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, _parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -812,7 +812,7 @@ class TestCompatibilityFile(unittest.TestCase):
             n_ionic_steps=1000,
             n_print=100,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, _parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -836,7 +836,7 @@ class TestCompatibilityFile(unittest.TestCase):
             n_print=100,
             max_iter=200,
         )
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, _parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,
@@ -856,7 +856,7 @@ class TestCompatibilityFile(unittest.TestCase):
         self.assertIn("variable thermotime equal 15 \n", content)
 
     def test_n_print_thermo_noop_static_mode(self):
-        shell_output, parsed_output, job_crashed = lammps_file_interface_function(
+        _shell_output, _parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
             potential=self.potential,

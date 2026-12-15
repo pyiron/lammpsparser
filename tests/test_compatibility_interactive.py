@@ -21,6 +21,9 @@ POTENTIAL = "1999--Mishin-Y--Al--LAMMPS--ipr1"
 RESOURCES = str(Path(__file__).parent.resolve() / "static" / "potential")
 
 
+@unittest.skipUnless(
+    find_spec("lammps") and find_spec("pylammpsmpi"), "requires LAMMPS and pylammpsmpi"
+)
 class TestInteractive(unittest.TestCase):
     def test_signature(self):
         self.assertEqual(
@@ -65,7 +68,6 @@ class TestLibrary(unittest.TestCase):
             self.structure,
             POTENTIAL,
             resource_path=RESOURCES,
-            lmp_command="ignored",
         )
         self.assertFalse(crashed)
         self.assertIn("LAMMPS", screen)

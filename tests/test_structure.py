@@ -110,7 +110,7 @@ class TestLammpsStructure(unittest.TestCase):
             self.assertEqual(
                 [
                     l
-                    for l in f.readlines()
+                    for l in f
                     if "xlo xhi" not in l
                     and "ylo yhi" not in l
                     and "zlo zhi" not in l

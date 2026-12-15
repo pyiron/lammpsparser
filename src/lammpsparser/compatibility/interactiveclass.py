@@ -83,7 +83,13 @@ class LammpsInteractive:
             dump_path=None,
         )
         if self._library is None:
-            self._library = _open_library(self._directory, cores=self._cores)
+            from pylammpsmpi import LammpsBase
+
+            self._library = _open_library(
+                lammps_class=LammpsBase,
+                directory=self._directory,
+                cores=self._cores,
+            )
         else:
             self._library.command("clear")
         self._prism, remaining = _initialize_structure(

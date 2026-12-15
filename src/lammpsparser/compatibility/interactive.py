@@ -16,11 +16,9 @@ from lammpsparser.structure import LammpsStructure, UnfoldingPrism, is_skewed
 from lammpsparser.units import UnitConverter
 
 
-def _open_library(directory, cores=1, screen="none", log="none"):
-    from pylammpsmpi import LammpsBase
-
+def _open_library(lammps_class, directory, cores=1, screen="none", log="none"):
     directory.mkdir(exist_ok=True, parents=True)
-    return LammpsBase(
+    return lammps_class(
         cores=cores,
         working_directory=str(directory),
         hostname_localhost=True,
@@ -104,6 +102,8 @@ def lammps_interactive_interface_function(
     schedules, including intermediate minimizer iterations. Restart files
     requested by the caller persist in the working directory.
     """
+    from pylammpsmpi import LammpsBase
+
     directory = Path(working_directory).resolve()
     directory.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=directory) as tmp:
@@ -126,7 +126,12 @@ def lammps_interactive_interface_function(
         )
         screen = Path(tmp) / "screen"
         with closing(
-            _open_library(directory, screen=screen, log=Path(tmp) / "log.lammps")
+            _open_library(
+                lammps_class=LammpsBase,
+                directory=directory,
+                screen=screen,
+                log=Path(tmp) / "log.lammps",
+            )
         ) as lmp:
             if read_restart_file:
                 source = Path(restart_file).resolve()

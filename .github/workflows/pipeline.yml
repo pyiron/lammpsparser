@@ -66,7 +66,7 @@ jobs:
       shell: bash -l {0}
       run: |
         echo -e "channels:\n  - conda-forge\n" > .condarc
-        echo -e "- coverage\n- pylammpsmpi >=0.5.0\n- lammps =*=*_mpi_mpich_*\n" >> .ci_support/environment.yml
+        echo -e "- coverage\n- pylammpsmpi >=0.5.0\n- lammps =*=*_mpi_openmpi_*\n" >> .ci_support/environment.yml
     - name: Setup Mambaforge
       uses: conda-incubator/setup-miniconda@v4
       with:
@@ -270,6 +270,9 @@ jobs:
           python -m unittest tests/test_compatibility_integration.py
         env:
           ASE_LAMMPSRUN_COMMAND: "mpiexec -n 2 lmp_mpi"
+          # Both MPI ranks run on the same hosted runner.
+          UCX_TLS: "self,tcp"
+          UCX_NET_DEVICES: "lo"
 
   unittest_old:
     needs: [black]

@@ -21,6 +21,9 @@ POTENTIAL = "1999--Mishin-Y--Al--LAMMPS--ipr1"
 RESOURCES = str(Path(__file__).parent.resolve() / "static" / "potential")
 
 
+@unittest.skipUnless(
+    find_spec("lammps") and find_spec("pylammpsmpi"), "requires LAMMPS and pylammpsmpi"
+)
 class TestInteractive(unittest.TestCase):
     def test_signature(self):
         self.assertEqual(
@@ -41,7 +44,6 @@ class TestInteractive(unittest.TestCase):
         )
         self.assertIn("prism", lib.command.call_args.args[0][1])
 
-    @patch("lammpsparser.compatibility.interactive._open_library")
     def test_closes_on_failure(self, library):
         library.return_value.get_natoms.return_value = 0
         with tempfile.TemporaryDirectory() as d:

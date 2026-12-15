@@ -52,7 +52,7 @@ def get_next_minor_version(version):
 def update_dependencies(setup_content, version_low_dict, version_high_dict):
     version_combo_dict = {}
     for dep, ver in version_high_dict.items():
-        if dep in version_low_dict.keys() and version_low_dict[dep] != ver:
+        if dep in version_low_dict and version_low_dict[dep] != ver:
             upper = get_next_minor_version(ver)
             if upper is None:
                 upper_cap = ",<=" + ver
@@ -73,7 +73,7 @@ def update_dependencies(setup_content, version_low_dict, version_high_dict):
 
 
 def convert_key(key, convert_dict):
-    if key not in convert_dict.keys():
+    if key not in convert_dict:
         return key
     else:
         return convert_dict[key]

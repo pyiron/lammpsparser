@@ -188,6 +188,11 @@ jobs:
         operating-system: [ubuntu-latest, macos-latest]
         python-version: ['3.12', '3.13', '3.14']
         mpi: [mpich, openmpi]
+        exclude:
+          - operating-system: macos-latest
+            python-version: '3.12'
+          - operating-system: macos-latest
+            python-version: '3.13'
         include:
           - operating-system: ubuntu-latest
             python-version: '3.14'

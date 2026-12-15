@@ -215,15 +215,13 @@ jobs:
         timeout-minutes: 30
         env:
           ASE_LAMMPSRUN_COMMAND: "mpiexec -n 2 lmp_mpi"
+          # Both ranks share a runner. Avoid probing virtual RDMA devices.
+          UCX_TLS: "self,sm"
+          OMPI_MCA_pml: "ob1"
+          OMPI_MCA_btl: "self,sm"
+          OMPI_MCA_plm: "isolated"
+          OMPI_MCA_rmaps_base_oversubscribe: "yes"
         run: |
-          if [[ "${{ matrix.mpi }}" == "mpich" ]]; then
-            # Both ranks run on the same hosted runner.
-            export UCX_TLS=self,sm
-          else
-            export OMPI_MCA_plm=isolated
-            export OMPI_MCA_rmaps_base_oversubscribe=yes
-            export OMPI_MCA_btl_vader_single_copy_mechanism=none
-          fi
           pip install . --no-deps --no-build-isolation
           python -c "import lammps, pylammpsmpi"
           if [[ "${{ matrix.coverage }}" == "true" ]]; then

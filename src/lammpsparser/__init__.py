@@ -5,6 +5,7 @@ from lammpsparser.compatibility.file import (
     lammps_file_interface_function,
 )
 from lammpsparser.compatibility.interactive import lammps_interactive_interface_function
+from lammpsparser.compatibility.interactiveclass import LammpsInteractive
 from lammpsparser.output import parse_lammps_output as parse_lammps_output_files
 from lammpsparser.potential import (
     get_potential_by_name,
@@ -26,6 +27,7 @@ THERMO_COMMANDS = [
 
 __version__ = lammpsparser._version.__version__
 __all__ = [
+    "LammpsInteractive",
     "calc_md",
     "calc_minimize",
     "calc_static",

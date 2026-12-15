@@ -185,7 +185,7 @@ def _prepare_calculation(
     dump_final_structure: bool = False,
     n_print_dump: int | None = None,
     n_print_thermo: int | None = None,
-    dump_path: str = "dump.out",
+    dump_path: str | None = "dump.out",
 ):
     """Build the command sequence and resolve the structure for either backend."""
     if calc_dataclass is not None:
@@ -239,11 +239,12 @@ def _prepare_calculation(
     dump_format = '"%d %d %20.15g %20.15g %20.15g %20.15g %20.15g %20.15g %20.15g %20.15g %20.15g"'
 
     lmp_str_lst += potential_lst
-    lmp_str_lst += [f"variable dumptime equal {dump_interval} "]
-    lmp_str_lst += [
-        f"dump 1 all custom ${{dumptime}} {dump_path} " + dump_fields,
-        "dump_modify 1 sort id format line " + dump_format,
-    ]
+    if dump_path is not None:
+        lmp_str_lst += [f"variable dumptime equal {dump_interval} "]
+        lmp_str_lst += [
+            f"dump 1 all custom ${{dumptime}} {dump_path} " + dump_fields,
+            "dump_modify 1 sort id format line " + dump_format,
+        ]
 
     if calc_mode == "static":
         if dump_final_structure:

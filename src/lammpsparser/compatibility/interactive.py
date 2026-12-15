@@ -30,7 +30,8 @@ def _open_library(directory, cores=1, screen="none", log="none"):
 
 def _create_structure(lmp, structure, species, units, atom_type, force_skewed):
     """Populate an empty LAMMPS box in ASE atom order, including momenta."""
-    prism = UnfoldingPrism(structure.cell, digits=15)
+    scale = UnitConverter(units).pyiron_to_lammps
+    prism = UnfoldingPrism(structure.cell * scale("distance"), digits=15)
     x, y, z, xy, xz, yz = prism.get_lammps_prism_str()
     bounds = f"0 {x} 0 {y} 0 {z}"
     region = (
@@ -45,28 +46,34 @@ def _create_structure(lmp, structure, species, units, atom_type, force_skewed):
             f"region simulation {region} units box",
             f"create_box {len(species)} simulation",
             *[
-                f"mass {i} {atomic_masses[atomic_numbers[symbol]]:f}"
+                f"mass {i} {atomic_masses[atomic_numbers[symbol]] * scale('mass'):.15g}"
                 for symbol, i in types.items()
             ],
         ]
     )
-    velocities = (
-        structure.get_velocities()
-        @ prism.R
-        * UnitConverter(units).pyiron_to_lammps("velocity")
-    )
+    velocities = structure.get_velocities() @ prism.R * scale("velocity")
     lmp.create_atoms(
         len(structure),
         list(range(1, len(structure) + 1)),
         [types[s] for s in structure.get_chemical_symbols()],
-        (structure.positions @ prism.R).ravel().tolist(),
+        (structure.positions @ prism.R * scale("distance")).ravel().tolist(),
         velocities.ravel().tolist(),
     )
     if lmp.get_natoms() != len(structure):
         raise ValueError("LAMMPS could not place all atoms inside the simulation box")
     if atom_type == "charge":
-        lmp.scatter_atoms("q", structure.get_initial_charges())
+        lmp.scatter_atoms("q", structure.get_initial_charges() * scale("charge"))
     return prism
+
+
+def _initialize_structure(
+    lmp, commands, structure, species, units, atom_type, force_skewed
+):
+    """Replace the shared read_data command with direct atom creation."""
+    index = commands.index("read_data lammps.data")
+    lmp.command(commands[:index])
+    prism = _create_structure(lmp, structure, species, units, atom_type, force_skewed)
+    return prism, commands[index + 1 :]
 
 
 def lammps_interactive_interface_function(
@@ -125,12 +132,9 @@ def lammps_interactive_interface_function(
                 source = Path(restart_file).resolve()
                 commands[1] = f'read_restart "{source}"'
             else:
-                index = commands.index("read_data lammps.data")
-                lmp.command(commands[:index])
-                _create_structure(
-                    lmp, structure, species, units, atom_type, force_skewed
+                _, commands = _initialize_structure(
+                    lmp, commands, structure, species, units, atom_type, force_skewed
                 )
-                commands = commands[index + 1 :]
             lmp.command(commands)
         output = parse_lammps_output(
             working_directory=tmp,

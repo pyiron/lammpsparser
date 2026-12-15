@@ -108,6 +108,86 @@ def lammps_file_interface_function(
         str, dict, bool: Tuple consisting of the shell output (str), the parsed output (dict) and a boolean flag if
                          the execution raised an accepted error.
     """
+    if lmp_command is None:
+        lmp_command = (
+            os.getenv("ASE_LAMMPSRUN_COMMAND", "mpiexec -n 1 --oversubscribe lmp_mpi")
+            + " -in lmp.in"
+        )
+
+    pathlib.Path(working_directory).mkdir(exist_ok=True, parents=True)
+    lmp_str_lst, structure, species, atom_type = _prepare_calculation(
+        structure=structure,
+        potential=potential,
+        calc_mode=calc_mode,
+        calc_kwargs=calc_kwargs,
+        calc_dataclass=calc_dataclass,
+        units=units,
+        resource_path=resource_path,
+        input_control_file=input_control_file,
+        write_restart_file=write_restart_file,
+        read_restart_file=read_restart_file,
+        restart_file=restart_file,
+        dump_final_structure=dump_final_structure,
+        n_print_dump=n_print_dump,
+        n_print_thermo=n_print_thermo,
+    )
+    if read_restart_file:
+        shutil.copyfile(
+            os.path.abspath(restart_file),
+            os.path.join(working_directory, os.path.basename(restart_file)),
+        )
+    with pathlib.Path(os.path.join(working_directory, "lmp.in")).open("w") as f:
+        f.writelines([line + "\n" for line in lmp_str_lst])
+
+    write_lammps_datafile(
+        structure=structure,
+        potential_elements=species,
+        bond_dict=None,
+        units=units,
+        file_name="lammps.data",
+        working_directory=working_directory,
+        atom_type=atom_type,
+        force_skewed=force_skewed,
+    )
+
+    shell = subprocess.check_output(
+        lmp_command,
+        cwd=working_directory,
+        shell=True,
+        universal_newlines=True,
+        env=os.environ.copy(),
+    )
+    output = parse_lammps_output(
+        working_directory=working_directory,
+        structure=structure,
+        potential_elements=species,
+        units=units,
+        prism=None,
+        dump_h5_file_name="dump.h5",
+        dump_out_file_name="dump.out",
+        log_lammps_file_name="log.lammps",
+    )
+    return shell, output, False
+
+
+def _prepare_calculation(
+    structure: Atoms,
+    potential: str,
+    calc_mode: str = "static",
+    calc_kwargs: dict | None = None,
+    calc_dataclass: CalcMDInput | CalcMinimizeInput | None = None,
+    units: str = "metal",
+    resource_path: str | None = None,
+    input_control_file: dict | None = None,
+    write_restart_file: bool = False,
+    read_restart_file: bool = False,
+    restart_file: str = "restart.out",
+    dump_final_structure: bool = False,
+    n_print_dump: int | None = None,
+    n_print_thermo: int | None = None,
+    dump_path: str = "dump.out",
+):
+    """Build the command sequence and resolve the structure for either backend."""
     if calc_dataclass is not None:
         if isinstance(calc_dataclass, CalcMDInput):
             calc_mode = "md"
@@ -131,13 +211,6 @@ def lammps_file_interface_function(
     if n_print_thermo is not None:
         calc_kwargs["n_print"] = n_print_thermo
 
-    if lmp_command is None:
-        lmp_command = (
-            os.getenv("ASE_LAMMPSRUN_COMMAND", "mpiexec -n 1 --oversubscribe lmp_mpi")
-            + " -in lmp.in"
-        )
-
-    pathlib.Path(working_directory).mkdir(exist_ok=True, parents=True)
     potential_lst, potential_replace, species = _get_potential(
         potential=potential, resource_path=resource_path
     )
@@ -168,7 +241,7 @@ def lammps_file_interface_function(
     lmp_str_lst += potential_lst
     lmp_str_lst += [f"variable dumptime equal {dump_interval} "]
     lmp_str_lst += [
-        "dump 1 all custom ${dumptime} dump.out " + dump_fields,
+        f"dump 1 all custom ${{dumptime}} {dump_path} " + dump_fields,
         "dump_modify 1 sort id format line " + dump_format,
     ]
 
@@ -214,7 +287,7 @@ def lammps_file_interface_function(
         last_step_is_regular_dump = n_ionic_steps % dump_interval == 0
         if dump_final_structure and not last_step_is_regular_dump:
             lmp_str_lst += [
-                "write_dump all custom dump.out "
+                f"write_dump all custom {dump_path} "
                 + dump_fields
                 + " modify sort id format line "
                 + dump_format
@@ -242,46 +315,10 @@ def lammps_file_interface_function(
         raise ValueError(
             f"calc_mode must be one of: static, md or minimize, not {calc_mode}"
         )
-    if read_restart_file:
-        shutil.copyfile(
-            os.path.abspath(restart_file),
-            os.path.join(working_directory, os.path.basename(restart_file)),
-        )
     if write_restart_file:
         lmp_str_lst.append(f"write_restart {os.path.basename(restart_file)}")
 
-    with pathlib.Path(os.path.join(working_directory, "lmp.in")).open("w") as f:
-        f.writelines([line + "\n" for line in lmp_str_lst])
-
-    write_lammps_datafile(
-        structure=structure,
-        potential_elements=species,
-        bond_dict=None,
-        units=units,
-        file_name="lammps.data",
-        working_directory=working_directory,
-        atom_type=atom_type,
-        force_skewed=force_skewed,
-    )
-
-    shell = subprocess.check_output(
-        lmp_command,
-        cwd=working_directory,
-        shell=True,
-        universal_newlines=True,
-        env=os.environ.copy(),
-    )
-    output = parse_lammps_output(
-        working_directory=working_directory,
-        structure=structure,
-        potential_elements=species,
-        units=units,
-        prism=None,
-        dump_h5_file_name="dump.h5",
-        dump_out_file_name="dump.out",
-        log_lammps_file_name="log.lammps",
-    )
-    return shell, output, False
+    return lmp_str_lst, structure, species, atom_type
 
 
 def lammps_file_initialization(

@@ -336,7 +336,7 @@ class TestCompatibilityFile(unittest.TestCase):
         _shell_output, parsed_output, job_crashed = lammps_file_interface_function(
             working_directory=self.working_dir,
             structure=self.structure,
-            potential=pandas.DataFrame({k: [potential[k]] for k in potential}),
+            potential=pandas.DataFrame({k: [potential[k]] for k in potential.keys()}),
             calc_dataclass=md_input,
             units=self.units,
             lmp_command="cp "

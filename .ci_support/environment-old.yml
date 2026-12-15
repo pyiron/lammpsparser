@@ -7,4 +7,5 @@ dependencies:
 - h5py =3.9.0
 - numpy =1.26.4
 - pandas =2.1.4
+- pylammpsmpi =0.3.13
 - scipy =1.12.0

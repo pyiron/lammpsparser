@@ -75,6 +75,7 @@ def lammps_interactive_interface_function(
     calc_kwargs: dict | None = None,
     calc_dataclass: CalcMDInput | CalcMinimizeInput | None = None,
     units: str = "metal",
+    lmp_command: str | None = None,
     resource_path: str | None = None,
     input_control_file: dict | None = None,
     write_restart_file: bool = False,

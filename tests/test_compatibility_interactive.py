@@ -65,7 +65,6 @@ class TestLibrary(unittest.TestCase):
             self.structure,
             POTENTIAL,
             resource_path=RESOURCES,
-            lmp_command="ignored",
         )
         self.assertFalse(crashed)
         self.assertIn("LAMMPS", screen)

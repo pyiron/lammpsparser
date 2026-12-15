@@ -255,7 +255,9 @@ class PACE(Potential):
             algorithm = (
                 "product"
                 if self.product
-                else "recursive" if self.recursive else self.algorithm
+                else "recursive"
+                if self.recursive
+                else self.algorithm
             )
             if algorithm is not None:
                 result.append(algorithm)
@@ -332,7 +334,7 @@ def flatten(
         raise TypeError(expr)
     selected = expr.species
     if set(selected) - set(species):
-        raise ValidationError(f"Unknown species: {set(selected)-set(species)}")
+        raise ValidationError(f"Unknown species: {set(selected) - set(species)}")
     p = expr.potential
     if (
         isinstance(p, (EAMAlloy, PACE))
@@ -450,7 +452,7 @@ def compile_expression(
     required = {pair(a, b) for a, b in combinations_with_replacement(species, 2)}
     covered = set().union(*(t.pairs for t in terms))
     if required - covered:
-        raise ValidationError(f"Missing interactions: {sorted(required-covered)}")
+        raise ValidationError(f"Missing interactions: {sorted(required - covered)}")
     # Merge pairwise terms only when settings and weight match and assignments are disjoint.
     # Distinct coefficient values are retained per pair.
     groups = []
@@ -481,7 +483,11 @@ def compile_expression(
     mode = (
         "hybrid/scaled"
         if scaled
-        else "hybrid/overlay" if overlay else "hybrid" if len(groups) > 1 else None
+        else "hybrid/overlay"
+        if overlay
+        else "hybrid"
+        if len(groups) > 1
+        else None
     )
     if mode and len(groups) == 1:
         raise ValidationError(

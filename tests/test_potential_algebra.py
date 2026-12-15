@@ -74,5 +74,5 @@ def test_pace_extrapolation(tmp_path):
     m = pace.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
     assert m.pair_style == "pair_style pace/extrapolation"
     assert m.pair_coeff[0] == (
-        f"pair_coeff * * {pace_file.resolve()} " f"{asi_file.resolve()} Al Ar Ni"
+        f"pair_coeff * * {pace_file.resolve()} {asi_file.resolve()} Al Ar Ni"
     )

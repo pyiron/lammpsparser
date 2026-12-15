@@ -1,5 +1,10 @@
 import pytest
-from lammpsparser.potential_algebra import LennardJones, EAMAlloy, ValidationError
+from lammpsparser.potential_algebra import (
+    LennardJones,
+    EAMAlloy,
+    PACE,
+    ValidationError,
+)
 class AtomsStub:
     arrays={}
     def get_chemical_symbols(self): return ['Ni','Al','Ar']
@@ -29,3 +34,30 @@ def test_scaled():
     m=(.7*l+.3*l).to_lammps(AtomsStub())
     assert m.pair_style.startswith('pair_style hybrid/scaled 0.7 lj/cut')
     assert len(m.pair_coeff)==12
+
+
+def test_pace(tmp_path):
+    pace_file = tmp_path / "NiAl.yaml"
+    pace_file.write_text("")
+    pace = PACE(file=pace_file, product=True)
+    m = pace.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
+    assert m.pair_style == "pair_style pace product"
+    assert m.pair_coeff[0] == f"pair_coeff * * {pace_file.resolve()} Al Ar Ni"
+
+
+def test_pace_extrapolation(tmp_path):
+    pace_file = tmp_path / "NiAl.yaml"
+    asi_file = tmp_path / "NiAl.asi"
+    pace_file.write_text("")
+    asi_file.write_text("")
+    pace = PACE(
+        file=pace_file,
+        extrapolation=True,
+        asi=asi_file,
+    )
+    m = pace.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
+    assert m.pair_style == "pair_style pace/extrapolation"
+    assert m.pair_coeff[0] == (
+        f"pair_coeff * * {pace_file.resolve()} "
+        f"{asi_file.resolve()} Al Ar Ni"
+    )

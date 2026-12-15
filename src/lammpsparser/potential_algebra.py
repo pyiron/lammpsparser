@@ -11,11 +11,18 @@ from dataclasses import dataclass
 from itertools import combinations_with_replacement
 from pathlib import Path
 from types import NotImplementedType
-from typing import ClassVar
+from typing import ClassVar, Literal
 import math
 
 from ase.atoms import Atoms
-from pydantic import BaseModel, ConfigDict, PositiveFloat, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveFloat,
+    PositiveInt,
+    model_validator,
+)
 
 
 class ValidationError(ValueError):
@@ -213,6 +220,73 @@ class ZBL(Potential):
         return (atomic_numbers[a], atomic_numbers[b])
 
 
+class PACE(Potential):
+    """Atomic Cluster Expansion potential using the ``pace`` style."""
+
+    style = "pace"
+    many_body = True
+    file: Path
+    elements: tuple[str, ...] | None = None
+    extrapolation: bool = False
+    asi: Path | None = None
+    algorithm: Literal["product", "recursive"] | None = None
+    product: bool = False
+    recursive: bool = False
+    chunksize: PositiveInt | None = None
+    neigh: Literal["auto", "shared", "global"] | None = None
+
+    @model_validator(mode="after")
+    def check_pace_options(self) -> PACE:
+        """Validate mutually exclusive PACE basis and extrapolation options."""
+        if self.product and self.recursive:
+            raise ValueError("product and recursive are mutually exclusive")
+        if self.algorithm is not None and (self.product or self.recursive):
+            raise ValueError("Use either algorithm or product/recursive, not both")
+        if self.extrapolation and self.asi is None:
+            raise ValueError("extrapolation requires an ASI file")
+        if not self.extrapolation and self.asi is not None:
+            raise ValueError("ASI files require extrapolation=True")
+        return self
+
+    def settings(self) -> tuple[object, ...]:
+        """Return optional PACE basis algorithm and Kokkos settings."""
+        if self.extrapolation:
+            result: list[object] = []
+        else:
+            result = []
+            algorithm = (
+                "product"
+                if self.product
+                else "recursive"
+                if self.recursive
+                else self.algorithm
+            )
+            if algorithm is not None:
+                result.append(algorithm)
+        if self.chunksize is not None:
+            result.extend(("chunksize", self.chunksize))
+        if self.neigh is not None:
+            result.extend(("neigh", self.neigh))
+        return tuple(result)
+
+    def mapping(
+        self, species: tuple[str, ...], selected: tuple[str, ...]
+    ) -> tuple[object, ...]:
+        """Map selected structure species to entries in the PACE file."""
+        result: list[object] = [self.file.resolve()]
+        if self.extrapolation:
+            if self.asi is None:
+                raise ValidationError("extrapolation requires an ASI file")
+            result.append(self.asi.resolve())
+        result.extend(s if s in selected else "NULL" for s in species)
+        return tuple(result)
+
+
+# Common capitalization aliases for user-facing imports.
+Pace = PACE
+ACE = PACE
+
+
 @dataclass
 class Term:
     """A resolved potential term and the interactions it covers."""
@@ -265,11 +339,11 @@ def flatten(
         raise ValidationError(f"Unknown species: {set(selected)-set(species)}")
     p = expr.potential
     if (
-        isinstance(p, EAMAlloy)
+        isinstance(p, (EAMAlloy, PACE))
         and p.elements is not None
         and set(selected) - set(p.elements)
     ):
-        raise ValidationError("EAM species not supported by declared elements")
+        raise ValidationError("Species not supported by declared elements")
     pairs = (
         {pair(a, b) for a, b in combinations_with_replacement(selected, 2)}
         if expr.subsystem
@@ -387,6 +461,11 @@ def compile_expression(
         p = t.potential
         if isinstance(p, EAMAlloy) and check_files and not p.file.is_file():
             raise ValidationError(f"Missing potential file: {p.file}")
+        if isinstance(p, PACE) and check_files:
+            if not p.file.is_file():
+                raise ValidationError(f"Missing potential file: {p.file}")
+            if p.extrapolation and p.asi is not None and not p.asi.is_file():
+                raise ValidationError(f"Missing potential file: {p.asi}")
         for g in groups:
             first = g[0]
             if (
@@ -411,18 +490,24 @@ def compile_expression(
         raise ValidationError(
             "Single scaled substyle is not supported by this compiler"
         )
+    def effective_style(p: Potential) -> str:
+        if isinstance(p, PACE) and p.extrapolation:
+            return "pace/extrapolation"
+        return p.style
+
     settings = ["pair_style"] + ([mode] if mode else [])
     coeff = []
-    styles = [g[0].potential.style for g in groups]
+    styles = [effective_style(g[0].potential) for g in groups]
     for i, g in enumerate(groups):
         t = g[0]
         p = t.potential
+        style = effective_style(p)
         if scaled:
             settings.append(token(t.weight))
-        settings.extend(map(token, (p.style, *p.settings())))
-        prefix = [p.style] if mode else []
-        if mode and styles.count(p.style) > 1:
-            prefix.append(str(styles[: i + 1].count(p.style)))
+        settings.extend(map(token, (style, *p.settings())))
+        prefix = [style] if mode else []
+        if mode and styles.count(style) > 1:
+            prefix.append(str(styles[: i + 1].count(style)))
         if p.many_body:
             coeff.append(
                 " ".join(

@@ -51,9 +51,7 @@ class TestPotentialAlgebra(unittest.TestCase):
     def test_scaled(self):
         l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
         m = (0.7 * l + 0.3 * l).to_lammps(AtomsStub())
-        self.assertTrue(
-            m.pair_style.startswith("pair_style hybrid/scaled 0.7 lj/cut")
-        )
+        self.assertTrue(m.pair_style.startswith("pair_style hybrid/scaled 0.7 lj/cut"))
         self.assertEqual(len(m.pair_coeff), 12)
 
     def test_pace(self):

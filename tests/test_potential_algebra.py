@@ -118,14 +118,10 @@ class TestPotentialAlgebra(unittest.TestCase):
             path = Path(tmpdir) / "Ni.eam.alloy"
             eam = EAMAlloy(file=path, elements=("Ni",))
             with self.assertRaisesRegex(ValidationError, "not supported"):
-                eam.on_species("Ni", "Al").to_lammps(
-                    AtomsStub(), check_files=False
-                )
+                eam.on_species("Ni", "Al").to_lammps(AtomsStub(), check_files=False)
             eam_without_elements = EAMAlloy(file=path)
             with self.assertRaisesRegex(ValidationError, "Missing potential file"):
-                eam_without_elements.on_species("Ni", "Al", "Ar").to_lammps(
-                    AtomsStub()
-                )
+                eam_without_elements.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
 
             pace_file = Path(tmpdir) / "NiAl.yaml"
             asi_file = Path(tmpdir) / "NiAl.asi"
@@ -139,9 +135,7 @@ class TestPotentialAlgebra(unittest.TestCase):
                 asi=asi_file,
             )
             with self.assertRaisesRegex(ValidationError, "Missing potential file"):
-                pace_extrapolation.on_species("Ni", "Al", "Ar").to_lammps(
-                    AtomsStub()
-                )
+                pace_extrapolation.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
 
     def test_pace_options_and_settings(self):
         with self.assertRaisesRegex(ValueError, "mutually exclusive"):

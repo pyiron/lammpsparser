@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path, PureWindowsPath
 
+from ase import Atoms
 from lammpsparser.potential_algebra import (
     PACE,
     ZBL,
@@ -91,11 +92,128 @@ class TestPotentialAlgebra(unittest.TestCase):
         with self.assertRaisesRegex(ValidationError, "Missing"):
             l.on_pair("Ni", "Al").validate(AtomsStub())
 
+    def test_invalid_assignments_and_structures(self):
+        l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+        with self.assertRaisesRegex(ValidationError, "nonempty and unique"):
+            l.on_species()
+        with self.assertRaisesRegex(ValidationError, "nonempty and unique"):
+            l.on_species("Ni", "Ni")
+        with self.assertRaisesRegex(ValidationError, "Unknown species"):
+            l.on_pair("Ni", "Fe").to_lammps(AtomsStub())
+
+        class EmptyAtoms(AtomsStub):
+            def get_chemical_symbols(self):
+                return []
+
+        class CustomSpeciesAtoms(AtomsStub):
+            arrays = {"species": ["Fe", "Al", "Ar"]}
+
+        with self.assertRaisesRegex(ValidationError, "Empty structure"):
+            l.to_lammps(EmptyAtoms())
+        with self.assertRaisesRegex(ValidationError, "Custom species"):
+            l.to_lammps(CustomSpeciesAtoms())
+
+    def test_declared_elements_and_missing_files(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "Ni.eam.alloy"
+            eam = EAMAlloy(file=path, elements=("Ni",))
+            with self.assertRaisesRegex(ValidationError, "not supported"):
+                eam.on_species("Ni", "Al").to_lammps(
+                    AtomsStub(), check_files=False
+                )
+            eam_without_elements = EAMAlloy(file=path)
+            with self.assertRaisesRegex(ValidationError, "Missing potential file"):
+                eam_without_elements.on_species("Ni", "Al", "Ar").to_lammps(
+                    AtomsStub()
+                )
+
+            pace_file = Path(tmpdir) / "NiAl.yaml"
+            asi_file = Path(tmpdir) / "NiAl.asi"
+            pace = PACE(file=pace_file)
+            with self.assertRaisesRegex(ValidationError, "Missing potential file"):
+                pace.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
+            pace_file.touch()
+            pace_extrapolation = PACE(
+                file=pace_file,
+                extrapolation=True,
+                asi=asi_file,
+            )
+            with self.assertRaisesRegex(ValidationError, "Missing potential file"):
+                pace_extrapolation.on_species("Ni", "Al", "Ar").to_lammps(
+                    AtomsStub()
+                )
+
+    def test_pace_options_and_settings(self):
+        with self.assertRaisesRegex(ValueError, "mutually exclusive"):
+            PACE(file="test.yaml", product=True, recursive=True)
+        with self.assertRaisesRegex(ValueError, "either algorithm"):
+            PACE(file="test.yaml", algorithm="product", product=True)
+        with self.assertRaisesRegex(ValueError, "requires an ASI"):
+            PACE(file="test.yaml", extrapolation=True)
+        with self.assertRaisesRegex(ValueError, "require extrapolation"):
+            PACE(file="test.yaml", asi="test.asi")
+
+        pace = PACE(
+            file="test.yaml",
+            algorithm="recursive",
+            chunksize=64,
+            neigh="shared",
+        )
+        self.assertEqual(
+            pace.settings(),
+            ("recursive", "chunksize", 64, "neigh", "shared"),
+        )
+        extrapolation = PACE(
+            file="test.yaml",
+            extrapolation=True,
+            asi="test.asi",
+            product=True,
+        )
+        self.assertEqual(extrapolation.settings(), ())
+
     def test_scaled(self):
         l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
         m = (0.7 * l + 0.3 * l).to_lammps(AtomsStub())
         self.assertTrue(m.pair_style.startswith("pair_style hybrid/scaled 0.7 lj/cut"))
         self.assertEqual(len(m.pair_coeff), 12)
+
+    def test_hybrid_duplicate_styles_and_overlay(self):
+        lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+        shorter_lj = LennardJones(epsilon=0.2, sigma=2.0, cutoff=8)
+        pairwise = (
+            lj.on_pair("Ni", "Ni")
+            | lj.on_pair("Ni", "Al")
+            | lj.on_pair("Al", "Al")
+            | shorter_lj.on_pair("Ar", "Ar")
+            | shorter_lj.on_pair("Ni", "Ar")
+            | shorter_lj.on_pair("Al", "Ar")
+        )
+        model = pairwise.to_lammps(AtomsStub())
+        self.assertEqual(
+            model.pair_style,
+            "pair_style hybrid lj/cut 10.0 lj/cut 8.0",
+        )
+        self.assertTrue(any("lj/cut 1" in coeff for coeff in model.pair_coeff))
+        self.assertTrue(any("lj/cut 2" in coeff for coeff in model.pair_coeff))
+
+        zbl = ZBL(inner=0.5, outer=1)
+        overlay = (
+            lj.on_pair("Ni", "Ni")
+            | lj.on_pair("Ni", "Al")
+            | lj.on_pair("Al", "Al")
+            | lj.on_pair("Ar", "Ar")
+            | lj.on_pair("Al", "Ar")
+            | (lj.on_pair("Ni", "Ar") + zbl.on_pair("Ni", "Ar"))
+        ).to_lammps(AtomsStub())
+        self.assertTrue(overlay.pair_style.startswith("pair_style hybrid/overlay "))
+        self.assertEqual(len(overlay.pair_coeff), 7)
+
+    def test_single_scaled_substyle_and_nonfinite_combined_weight(self):
+        lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+        with self.assertRaisesRegex(ValidationError, "Single scaled substyle"):
+            (0.7 * lj).to_lammps(AtomsStub())
+        with self.assertRaisesRegex(ValidationError, "Nonfinite"):
+            (1e308 * (1e308 * lj)).to_lammps(AtomsStub())
 
     def test_write_input(self):
         l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
@@ -107,6 +225,30 @@ class TestPotentialAlgebra(unittest.TestCase):
         self.assertEqual(lines[4], m.pair_style)
         self.assertEqual(tuple(lines[5:-1]), m.pair_coeff)
         self.assertEqual(lines[-1], "run 0")
+
+    def test_write_input_without_run_zero_and_write_data(self):
+        atoms = Atoms(
+            "Ar",
+            positions=[[0, 0, 0]],
+            cell=[5, 5, 5],
+            pbc=(True, False, True),
+        )
+        model = LennardJones(
+            epsilon=0.1,
+            sigma=2.5,
+            cutoff=10,
+        ).to_lammps(atoms)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            input_path = Path(tmpdir) / "in.lammps"
+            data_path = Path(tmpdir) / "structure.data"
+            model.write_input(input_path, data_path.name, run_zero=False)
+            model.write_data(data_path)
+            input_text = input_path.read_text()
+            data_text = data_path.read_text()
+        self.assertIn("boundary p f p", input_text)
+        self.assertIn(f"read_data {data_path.name}", input_text)
+        self.assertNotIn("run 0", input_text)
+        self.assertIn("Atoms", data_text)
 
     def test_pace(self):
         with tempfile.TemporaryDirectory() as tmpdir:

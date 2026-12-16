@@ -1,12 +1,13 @@
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from lammpsparser.potential_algebra import (
     PACE,
     EAMAlloy,
     LennardJones,
     ValidationError,
+    token,
 )
 
 
@@ -22,6 +23,14 @@ class AtomsStub:
 
 
 class TestPotentialAlgebra(unittest.TestCase):
+    def test_windows_path_token(self):
+        self.assertEqual(
+            token(PureWindowsPath("C:/some folder/potential.eam")),
+            '"C:/some folder/potential.eam"',
+        )
+        with self.assertRaises(ValidationError):
+            token(r"C:\some\folder\potential.eam")
+
     def test_hybrid(self):
         e = EAMAlloy(file="test.eam")
         l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
@@ -75,7 +84,7 @@ class TestPotentialAlgebra(unittest.TestCase):
             self.assertEqual(m.pair_style, "pair_style pace product")
             self.assertEqual(
                 m.pair_coeff[0],
-                f"pair_coeff * * {pace_file.resolve()} Al Ar Ni",
+                f"pair_coeff * * {pace_file.resolve().as_posix()} Al Ar Ni",
             )
 
     def test_pace_extrapolation(self):
@@ -93,7 +102,11 @@ class TestPotentialAlgebra(unittest.TestCase):
             self.assertEqual(m.pair_style, "pair_style pace/extrapolation")
             self.assertEqual(
                 m.pair_coeff[0],
-                (f"pair_coeff * * {pace_file.resolve()} {asi_file.resolve()} Al Ar Ni"),
+                (
+                    "pair_coeff * * "
+                    f"{pace_file.resolve().as_posix()} "
+                    f"{asi_file.resolve().as_posix()} Al Ar Ni"
+                ),
             )
 
 

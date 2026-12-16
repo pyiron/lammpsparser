@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from itertools import combinations_with_replacement
-from pathlib import Path
+from pathlib import Path, PurePath
 from types import NotImplementedType
 from typing import ClassVar, Literal
 
@@ -48,7 +48,7 @@ def token(value: object) -> str:
         ValidationError: If the value contains characters unsupported in an
             unquoted or double-quoted token.
     """
-    s = str(value)
+    s = value.as_posix() if isinstance(value, PurePath) else str(value)
     if not s or any(c in s for c in "\n\r\"'#$&\\"):
         raise ValidationError(f"Unsupported LAMMPS token: {s!r}")
     return f'"{s}"' if any(c.isspace() for c in s) else s

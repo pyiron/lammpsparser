@@ -81,10 +81,7 @@ class TestPotentialAlgebra(unittest.TestCase):
             self.assertEqual(m.pair_style, "pair_style pace/extrapolation")
             self.assertEqual(
                 m.pair_coeff[0],
-                (
-                    f"pair_coeff * * {pace_file.resolve()} "
-                    f"{asi_file.resolve()} Al Ar Ni"
-                ),
+                (f"pair_coeff * * {pace_file.resolve()} {asi_file.resolve()} Al Ar Ni"),
             )
 
 

@@ -196,7 +196,7 @@ def _prepare_calculation(
             and input_control_file.get("units", "metal").strip() != "metal"
         )
     ):
-        raise ValueError("LammpsModel requires metal units")
+        raise NotImplementedError("LammpsModel requires metal units")
 
     if calc_dataclass is not None:
         if isinstance(calc_dataclass, CalcMDInput):

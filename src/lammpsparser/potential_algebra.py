@@ -357,7 +357,7 @@ class LammpsModel:
     pair_coeff: tuple[str, ...]
 
     @property
-    def commands(self) -> tuple[str]:
+    def commands(self) -> tuple[str, ...]:
         """Return the complete pair-style and pair-coefficient command block."""
         return (self.pair_style, *self.pair_coeff)
 
@@ -396,7 +396,8 @@ class LammpsModel:
         boundary = " ".join("p" if x else "f" for x in self.atoms.pbc)
         Path(path).write_text(
             f"units metal\natom_style atomic\nboundary {boundary}\nread_data {token(data_file)}\n"
-            + self.commands
+            + "\n".join(self.commands)
+            + "\n"
             + ("run 0\n" if run_zero else "")
         )
 
@@ -453,7 +454,7 @@ def compile_expression(
         raise ValidationError(f"Missing interactions: {sorted(required - covered)}")
     # Merge pairwise terms only when settings and weight match and assignments are disjoint.
     # Distinct coefficient values are retained per pair.
-    groups = []
+    groups: list[list[Term]] = []
     for t in terms:
         p = t.potential
         if isinstance(p, EAMAlloy) and check_files and not p.file.is_file():

@@ -12,6 +12,7 @@ from lammpsparser.potential_algebra import (
 
 class AtomsStub:
     arrays = {}
+    pbc = (True, True, True)
 
     def get_chemical_symbols(self):
         return ["Ni", "Al", "Ar"]
@@ -53,6 +54,17 @@ class TestPotentialAlgebra(unittest.TestCase):
         m = (0.7 * l + 0.3 * l).to_lammps(AtomsStub())
         self.assertTrue(m.pair_style.startswith("pair_style hybrid/scaled 0.7 lj/cut"))
         self.assertEqual(len(m.pair_coeff), 12)
+
+    def test_write_input(self):
+        l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+        m = l.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "in.lammps"
+            m.write_input(path)
+            lines = path.read_text().splitlines()
+        self.assertEqual(lines[4], m.pair_style)
+        self.assertEqual(tuple(lines[5:-1]), m.pair_coeff)
+        self.assertEqual(lines[-1], "run 0")
 
     def test_pace(self):
         with tempfile.TemporaryDirectory() as tmpdir:

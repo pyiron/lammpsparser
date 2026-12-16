@@ -438,11 +438,12 @@ def compile_expression(
     species = tuple(sorted(set(atoms.get_chemical_symbols())))
     if not species:
         raise ValidationError("Empty structure")
-    if "species" in getattr(atoms, "arrays", {}):
-        if list(atoms.arrays["species"]) != list(atoms.get_chemical_symbols()):
-            raise ValidationError(
-                "Custom species require a custom data writer; not supported yet"
-            )
+    if "species" in getattr(atoms, "arrays", {}) and list(
+        atoms.arrays["species"]
+    ) != list(atoms.get_chemical_symbols()):
+        raise ValidationError(
+            "Custom species require a custom data writer; not supported yet"
+        )
     terms = flatten(expr, species)
     if any(not math.isfinite(t.weight) for t in terms):
         raise ValidationError("Nonfinite combined weight")

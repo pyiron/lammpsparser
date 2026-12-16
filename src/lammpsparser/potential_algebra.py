@@ -360,9 +360,9 @@ class LammpsModel:
     pair_coeff: tuple[str, ...]
 
     @property
-    def commands(self) -> str:
+    def commands(self) -> tuple[str]:
         """Return the complete pair-style and pair-coefficient command block."""
-        return "\n".join((self.pair_style, *self.pair_coeff)) + "\n"
+        return (self.pair_style, *self.pair_coeff)
 
     def write_data(self, path: str | Path) -> None:
         """Write the atomic structure as a LAMMPS data file.

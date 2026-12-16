@@ -18,6 +18,7 @@ from lammpsparser.compatibility.constraints import set_selective_dynamics
 from lammpsparser.compatibility.data import CalcMDInput, CalcMinimizeInput
 from lammpsparser.output import parse_lammps_output
 from lammpsparser.potential import get_potential_by_name
+from lammpsparser.potential_algebra import LammpsModel
 from lammpsparser.structure import write_lammps_datafile
 
 
@@ -435,6 +436,10 @@ def _get_potential(potential, resource_path: str | None = None):
         potential_dataframe = potential.iloc[0]
     elif isinstance(potential, pandas.Series):
         potential_dataframe = potential
+    elif isinstance(potential, LammpsModel):
+        potential_dataframe = pandas.Series(
+            {"Species": potential.species, "Config": potential.commands}
+        )
     else:
         raise TypeError()
 

@@ -9,3 +9,4 @@ dependencies:
 - pandas =2.1.4
 - pylammpsmpi =0.3.13
 - scipy =1.12.0
+- pydantic =2.14.4

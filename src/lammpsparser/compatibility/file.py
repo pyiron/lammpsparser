@@ -189,6 +189,15 @@ def _prepare_calculation(
     dump_path: str = "dump.out",
 ):
     """Build the command sequence and resolve the structure for either backend."""
+    if isinstance(potential, LammpsModel) and (
+        units != "metal"
+        or (
+            input_control_file is not None
+            and input_control_file.get("units", "metal").strip() != "metal"
+        )
+    ):
+        raise ValueError("LammpsModel requires metal units")
+
     if calc_dataclass is not None:
         if isinstance(calc_dataclass, CalcMDInput):
             calc_mode = "md"

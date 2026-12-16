@@ -40,7 +40,7 @@ class TestCompiledModelUnits(unittest.TestCase):
         ):
             with self.subTest(kwargs=kwargs):
                 with self.assertRaisesRegex(
-                    ValueError, "LammpsModel requires metal units"
+                    NotImplementedError, "LammpsModel requires metal units"
                 ):
                     _prepare_calculation(structure, model, **kwargs)
 

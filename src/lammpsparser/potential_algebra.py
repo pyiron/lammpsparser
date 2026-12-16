@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from itertools import combinations_with_replacement
-from pathlib import Path
+from pathlib import Path, PurePath
 from types import NotImplementedType
 from typing import ClassVar, Literal
 
@@ -48,7 +48,7 @@ def token(value: object) -> str:
         ValidationError: If the value contains characters unsupported in an
             unquoted or double-quoted token.
     """
-    s = str(value)
+    s = value.as_posix() if isinstance(value, PurePath) else str(value)
     if not s or any(c in s for c in "\n\r\"'#$&\\"):
         raise ValidationError(f"Unsupported LAMMPS token: {s!r}")
     return f'"{s}"' if any(c.isspace() for c in s) else s
@@ -737,7 +737,7 @@ class LammpsModel:
     pair_coeff: tuple[str, ...]
 
     @property
-    def commands(self) -> tuple[str]:
+    def commands(self) -> tuple[str, ...]:
         """Return the complete pair-style and pair-coefficient command block."""
         return (self.pair_style, *self.pair_coeff)
 
@@ -776,7 +776,8 @@ class LammpsModel:
         boundary = " ".join("p" if x else "f" for x in self.atoms.pbc)
         Path(path).write_text(
             f"units metal\natom_style atomic\nboundary {boundary}\nread_data {token(data_file)}\n"
-            + self.commands
+            + "\n".join(self.commands)
+            + "\n"
             + ("run 0\n" if run_zero else "")
         )
 
@@ -833,7 +834,7 @@ def compile_expression(
         raise ValidationError(f"Missing interactions: {sorted(required - covered)}")
     # Merge pairwise terms only when settings and weight match and assignments are disjoint.
     # Distinct coefficient values are retained per pair.
-    groups = []
+    groups: list[list[Term]] = []
     for t in terms:
         p = t.potential
         if isinstance(p, EAMAlloy) and check_files and not p.file.is_file():

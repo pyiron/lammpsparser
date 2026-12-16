@@ -1,4 +1,6 @@
-import pytest
+import tempfile
+import unittest
+from pathlib import Path
 
 from lammpsparser.potential_algebra import (
     PACE,
@@ -18,61 +20,75 @@ class AtomsStub:
         return self
 
 
-def test_hybrid():
-    e = EAMAlloy(file="test.eam")
-    l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
-    p = (
-        e.on_species("Ni", "Al")
-        | l.on_pair("Ni", "Ar")
-        | l.on_pair("Al", "Ar")
-        | l.on_pair("Ar", "Ar")
-    )
-    m = p.to_lammps(AtomsStub(), check_files=False)
-    assert m.pair_style == "pair_style hybrid eam/alloy lj/cut 10.0"
-    assert m.pair_coeff[0].endswith("Al NULL Ni")
-    assert len(m.pair_coeff) == 4
+class TestPotentialAlgebra(unittest.TestCase):
+    def test_hybrid(self):
+        e = EAMAlloy(file="test.eam")
+        l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+        p = (
+            e.on_species("Ni", "Al")
+            | l.on_pair("Ni", "Ar")
+            | l.on_pair("Al", "Ar")
+            | l.on_pair("Ar", "Ar")
+        )
+        m = p.to_lammps(AtomsStub(), check_files=False)
+        self.assertEqual(
+            m.pair_style,
+            "pair_style hybrid eam/alloy lj/cut 10.0",
+        )
+        self.assertTrue(m.pair_coeff[0].endswith("Al NULL Ni"))
+        self.assertEqual(len(m.pair_coeff), 4)
+
+    def test_conflict(self):
+        l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+        with self.assertRaisesRegex(ValidationError, "Overlapping"):
+            (l | l).validate(AtomsStub())
+
+    def test_missing(self):
+        l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+        with self.assertRaisesRegex(ValidationError, "Missing"):
+            l.on_pair("Ni", "Al").validate(AtomsStub())
+
+    def test_scaled(self):
+        l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+        m = (0.7 * l + 0.3 * l).to_lammps(AtomsStub())
+        self.assertTrue(
+            m.pair_style.startswith("pair_style hybrid/scaled 0.7 lj/cut")
+        )
+        self.assertEqual(len(m.pair_coeff), 12)
+
+    def test_pace(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pace_file = Path(tmpdir) / "NiAl.yaml"
+            pace_file.write_text("")
+            pace = PACE(file=pace_file, product=True)
+            m = pace.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
+            self.assertEqual(m.pair_style, "pair_style pace product")
+            self.assertEqual(
+                m.pair_coeff[0],
+                f"pair_coeff * * {pace_file.resolve()} Al Ar Ni",
+            )
+
+    def test_pace_extrapolation(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pace_file = Path(tmpdir) / "NiAl.yaml"
+            asi_file = Path(tmpdir) / "NiAl.asi"
+            pace_file.write_text("")
+            asi_file.write_text("")
+            pace = PACE(
+                file=pace_file,
+                extrapolation=True,
+                asi=asi_file,
+            )
+            m = pace.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
+            self.assertEqual(m.pair_style, "pair_style pace/extrapolation")
+            self.assertEqual(
+                m.pair_coeff[0],
+                (
+                    f"pair_coeff * * {pace_file.resolve()} "
+                    f"{asi_file.resolve()} Al Ar Ni"
+                ),
+            )
 
 
-def test_conflict():
-    l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
-    with pytest.raises(ValidationError, match="Overlapping"):
-        (l | l).validate(AtomsStub())
-
-
-def test_missing():
-    l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
-    with pytest.raises(ValidationError, match="Missing"):
-        l.on_pair("Ni", "Al").validate(AtomsStub())
-
-
-def test_scaled():
-    l = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
-    m = (0.7 * l + 0.3 * l).to_lammps(AtomsStub())
-    assert m.pair_style.startswith("pair_style hybrid/scaled 0.7 lj/cut")
-    assert len(m.pair_coeff) == 12
-
-
-def test_pace(tmp_path):
-    pace_file = tmp_path / "NiAl.yaml"
-    pace_file.write_text("")
-    pace = PACE(file=pace_file, product=True)
-    m = pace.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
-    assert m.pair_style == "pair_style pace product"
-    assert m.pair_coeff[0] == f"pair_coeff * * {pace_file.resolve()} Al Ar Ni"
-
-
-def test_pace_extrapolation(tmp_path):
-    pace_file = tmp_path / "NiAl.yaml"
-    asi_file = tmp_path / "NiAl.asi"
-    pace_file.write_text("")
-    asi_file.write_text("")
-    pace = PACE(
-        file=pace_file,
-        extrapolation=True,
-        asi=asi_file,
-    )
-    m = pace.on_species("Ni", "Al", "Ar").to_lammps(AtomsStub())
-    assert m.pair_style == "pair_style pace/extrapolation"
-    assert m.pair_coeff[0] == (
-        f"pair_coeff * * {pace_file.resolve()} {asi_file.resolve()} Al Ar Ni"
-    )
+if __name__ == "__main__":
+    unittest.main()

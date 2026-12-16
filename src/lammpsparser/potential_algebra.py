@@ -252,15 +252,12 @@ class PACE(Potential):
             result: list[object] = []
         else:
             result = []
-            algorithm = (
-                "product"
-                if self.product
-                else "recursive"
-                if self.recursive
-                else self.algorithm
-            )
-            if algorithm is not None:
-                result.append(algorithm)
+            if self.product:
+                result.append("product")
+            elif self.recursive:
+                result.append("recursive")
+            elif self.algorithm is not None:
+                result.append(self.algorithm)
         if self.chunksize is not None:
             result.extend(("chunksize", self.chunksize))
         if self.neigh is not None:
@@ -480,15 +477,14 @@ def compile_expression(
             groups.append([t])
     scaled = any(t.weight != 1 for t in terms)
     overlay = sum(len(t.pairs) for t in terms) > len(covered)
-    mode = (
-        "hybrid/scaled"
-        if scaled
-        else "hybrid/overlay"
-        if overlay
-        else "hybrid"
-        if len(groups) > 1
-        else None
-    )
+    if scaled:
+        mode = "hybrid/scaled"
+    elif overlay:
+        mode = "hybrid/overlay"
+    elif len(groups) > 1:
+        mode = "hybrid"
+    else:
+        mode = None
     if mode and len(groups) == 1:
         raise ValidationError(
             "Single scaled substyle is not supported by this compiler"

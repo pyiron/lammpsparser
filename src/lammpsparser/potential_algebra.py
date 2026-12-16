@@ -133,9 +133,10 @@ class Potential(BaseModel, Expression):
     """Base Pydantic model for a composable LAMMPS potential definition.
 
     Subclasses define a LAMMPS pair style, settings, pair coefficients, and,
-    for many-body potentials, element mapping.  Concrete subclasses should
-    use :meth:`on_pair` or :meth:`on_species` before calling
-    :meth:`Expression.to_lammps`.
+    for many-body potentials, element mapping.  Use
+    :meth:`PairwisePotential.on_pair` or :meth:`on_species` to restrict the
+    interactions before calling :meth:`Expression.to_lammps`.  An unassigned
+    potential applies to all species in the structure.
 
     The assignment operators are:
 
@@ -152,7 +153,7 @@ class Potential(BaseModel, Expression):
         >>> lj.on_pair("Ni", "Ar").potential is lj
         True
         >>> atoms = Atoms("NiAr", positions=[[0, 0, 0], [2.5, 0, 0]])
-        >>> lj.on_pair("Ni", "Ar").to_lammps(atoms).pair_style
+        >>> lj.on_species("Ni", "Ar").to_lammps(atoms).pair_style
         'pair_style lj/cut 10.0'
     """
 
@@ -160,39 +161,16 @@ class Potential(BaseModel, Expression):
     style: ClassVar[str]
     many_body: ClassVar[bool] = False
 
-    def on_pair(self, a: str, b: str) -> Assignment:
-        """Assign this pairwise potential to exactly one species pair.
-
-        Args:
-            a: Chemical symbol for the first species.
-            b: Chemical symbol for the second species.
-
-        Returns:
-            A pairwise :class:`Assignment` containing ``(a, b)``.
-
-        Raises:
-            ValidationError: If this is a many-body potential.  Many-body
-                potentials must be assigned with :meth:`on_species`.
-
-        Example:
-            >>> lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
-            >>> lj.on_pair("Ar", "Ni").species
-            ('Ar', 'Ni')
-        """
-        if self.many_body:
-            raise ValidationError("Many-body potentials require on_species()")
-        return Assignment(self, (a, b), False)
-
     def on_species(self, *species: str) -> Assignment:
         """Assign this potential to a unique chemical subsystem.
 
         Args:
-            *species: Chemical symbols belonging to the subsystem.  Symbols
-                must be nonempty and unique.
+            *species: Chemical symbols belonging to the subsystem.  At least
+                one symbol is required, and symbols must be unique.
 
         Returns:
-            A many-body :class:`Assignment` that covers all pair combinations
-            among the supplied symbols.
+            An :class:`Assignment` that covers all pair combinations among
+            the supplied symbols.  This also works for pairwise potentials.
 
         Raises:
             ValidationError: If no symbols are supplied or duplicate symbols
@@ -211,12 +189,40 @@ class Potential(BaseModel, Expression):
         """Return arguments for the LAMMPS ``pair_style`` command."""
         raise NotImplementedError
 
+
+class PairwisePotential(Potential):
+    """Base class for potentials that can be assigned to individual pairs."""
+
+    def on_pair(self, a: str, b: str) -> Assignment:
+        """Assign this pairwise potential to exactly one species pair.
+
+        Args:
+            a: Chemical symbol for the first species.
+            b: Chemical symbol for the second species.
+
+        Returns:
+            A pairwise :class:`Assignment` containing ``(a, b)``. The
+            compiler treats the pair as unordered.
+
+        Example:
+            >>> lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+            >>> lj.on_pair("Ar", "Ni").species
+            ('Ar', 'Ni')
+        """
+        return Assignment(self, (a, b), False)
+
     def coefficients(self, a: str, b: str) -> tuple[object, ...]:
         """Return coefficients for a pair of species."""
         raise NotImplementedError
 
 
-class LennardJones(Potential):
+class ManyBodyPotential(Potential):
+    """Base class for potentials assigned to entire species subsystems."""
+
+    many_body: ClassVar[bool] = True
+
+
+class LennardJones(PairwisePotential):
     """A Lennard-Jones 12-6 pair potential using LAMMPS ``lj/cut``.
 
     Parameters:
@@ -228,21 +234,25 @@ class LennardJones(Potential):
     assignments with ``|`` (reject overlaps) or ``+`` (allow an overlay).
     Its epsilon and sigma are identical for every pair to which it is assigned.
     Pairwise use is also why this potential has no ``mapping`` method: the
-    compiler emits a coefficient for each ordered pair type instead.
+    compiler emits a coefficient for each unordered pair type instead.
 
     Examples:
         >>> lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10.0)
         >>> lj.coefficients("Ni", "Ar")
         (0.1, 2.5)
 
-        Assign one interaction, and compile it for a two-species structure::
+        Assign all interactions in a two-species structure and compile them::
 
+            from ase import Atoms
             atoms = Atoms("NiAr", positions=[[0, 0, 0], [2.5, 0, 0]])
-            model = lj.on_pair("Ni", "Ar").to_lammps(atoms)
+            expression = (
+                lj.on_pair("Ni", "Ni")
+                | lj.on_pair("Ni", "Ar")
+                | lj.on_pair("Ar", "Ar")
+            )
+            model = expression.to_lammps(atoms)
             print(model.pair_style)
             print(model.pair_coeff)
-            model.write_input("in.lammps")
-            model.write_data("structure.data")
 
         The pair name order is normalized.  To cover all six pair types of a
         three-species structure, use one ``on_pair`` assignment per type and
@@ -292,7 +302,7 @@ class LennardJones(Potential):
         Example:
             >>> atoms = Atoms("NiAr", positions=[[0, 0, 0], [2.5, 0, 0]])
             >>> lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
-            >>> lj.on_pair("Ni", "Ar").to_lammps(atoms).pair_style
+            >>> lj.on_species("Ni", "Ar").to_lammps(atoms).pair_style
             'pair_style lj/cut 10.0'
         """
         return super().to_lammps(atoms, check_files=check_files)
@@ -319,7 +329,7 @@ class LennardJones(Potential):
         return (self.epsilon, self.sigma)
 
 
-class EAMAlloy(Potential):
+class EAMAlloy(ManyBodyPotential):
     """An embedded-atom (many-body) potential using ``eam/alloy``.
 
     Parameters:
@@ -329,10 +339,9 @@ class EAMAlloy(Potential):
             by this file.  If supplied, every selected species is checked
             against this tuple before compilation.
 
-    ``EAMAlloy`` must be assigned with :meth:`on_species`, not
-    :meth:`on_pair`, because EAM/alloy needs a mapping of structural species
-    to the elements stored in the potential file.  The element mapping can
-    include ``"NULL"`` for species that are absent from the selected subsystem.
+    Use :meth:`on_species` to select a subsystem; EAM/alloy needs a mapping
+    of structural species to elements in the potential file.  The mapping can
+    include ``"NULL"`` for species outside the selected subsystem.
 
     Examples:
         >>> eam = EAMAlloy(file="NiAl.eam.alloy", elements=("Ni", "Al"))
@@ -351,7 +360,6 @@ class EAMAlloy(Potential):
     """
 
     style = "eam/alloy"
-    many_body = True
     file: Path
     elements: tuple[str, ...] | None = None
 
@@ -410,7 +418,7 @@ class EAMAlloy(Potential):
         return (self.file.resolve(), *(s if s in selected else "NULL" for s in species))
 
 
-class ZBL(Potential):
+class ZBL(PairwisePotential):
     """A Ziegler-Biersack-Littmark potential using LAMMPS ``zbl``.
 
     Parameters:
@@ -466,7 +474,7 @@ class ZBL(Potential):
         Example:
             >>> atoms = Atoms("FeH", positions=[[0, 0, 0], [1.0, 0, 0]])
             >>> zbl = ZBL(inner=0.5, outer=1.0)
-            >>> zbl.on_pair("Fe", "H").to_lammps(atoms).pair_style
+            >>> zbl.on_species("Fe", "H").to_lammps(atoms).pair_style
             'pair_style zbl 0.5 1.0'
         """
         return super().to_lammps(atoms, check_files=check_files)
@@ -505,7 +513,7 @@ class ZBL(Potential):
         return (atomic_numbers[a], atomic_numbers[b])
 
 
-class PACE(Potential):
+class PACE(ManyBodyPotential):
     """An Atomic Cluster Expansion potential using LAMMPS ``pace``.
 
     Parameters:
@@ -520,7 +528,7 @@ class PACE(Potential):
         neigh: Optional neighbor-setting mode: ``"auto"``, ``"shared"``, or
             ``"global"``.
 
-    PACE is many-body and must be assigned with :meth:`on_species`.  One PACE
+    PACE is many-body; use :meth:`on_species` to select a subsystem.  One PACE
     assignment maps the selected structural elements to a ``pair_coeff * *``
     line.  Unselected structural species are represented by ``"NULL"``.
 
@@ -545,7 +553,6 @@ class PACE(Potential):
     """
 
     style = "pace"
-    many_body = True
     file: Path
     elements: tuple[str, ...] | None = None
     extrapolation: bool = False

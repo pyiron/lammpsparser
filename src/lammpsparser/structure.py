@@ -7,11 +7,14 @@ import decimal as dec
 import pathlib
 import posixpath
 import warnings
-from typing import Any, cast
+from io import StringIO
+from typing import Any
 
 import numpy as np
 from ase.atoms import Atoms
+from ase.calculators.lammps.unitconvert import convert
 from ase.data import atomic_masses, atomic_numbers
+from ase.io.lammpsdata import write_lammps_data
 
 from lammpsparser.units import UnitConverter
 
@@ -21,8 +24,8 @@ except ImportError:
     try:
         from ase.calculators.lammpsrun import Prism as PrismBase
     except ImportError:
-        from ase.calculators.lammpsrun import (
-            prism as PrismBase,  # type: ignore[attr-defined,no-redef]
+        from ase.calculators.lammpsrun import (  # type: ignore[attr-defined,no-redef]
+            prism as PrismBase,
         )
 
 __author__ = "Joerg Neugebauer, Sudarsan Surendralal, Yury Lysogorskiy, Jan Janssen, Markus Tautschnig"
@@ -255,11 +258,14 @@ class LammpsStructure:
             structure (ase.atoms.Atoms): The structure to serialise.
         """
         self._structure = structure
+        self._string_input = self._serialize()
+
+    def _serialize(self) -> str:
+        if self._atom_type == "atomic":
+            return self.structure_atomic()
         if self._atom_type == "charge":
-            input_str = self.structure_charge()
-        else:  # self.atom_type == 'atomic'
-            input_str = self.structure_atomic()
-        self._string_input = input_str + self._get_velocities_input_string()
+            return self.structure_charge()
+        raise ValueError(f"Unsupported atom style: {self._atom_type!r}")
 
     def _get_velocities_input_string(self) -> str:
         input_str = ""
@@ -407,80 +413,47 @@ class LammpsStructure:
         return simulation_cell
 
     def structure_atomic(self) -> str:
-        """
-        Serialise the structure for LAMMPS ``atom_style atomic``.
+        """Write atomic data, including any nonzero velocities."""
+        return self._ase_data("atomic")
 
-        Writes the header followed by an ``Atoms`` block where each line has
-        the format ``atom-ID atom-type x y z``.  Positions are rotated to the
-        LAMMPS upper-triangular cell frame.
+    def structure_charge(self) -> str:
+        """Write charge data using the initial charges on the structure."""
+        return self._ase_data("charge")
 
-        Returns:
-            str: Complete LAMMPS data file content (header + atoms).
-
-        Raises:
-            ValueError: If no structure or element list has been set.
-        """
+    def _ase_data(self, atom_style: str) -> str:
         if self._structure is None:
             raise ValueError("Structure not set")
-        species_lammps_id_dict = self.get_lammps_id_dict(self.el_eam_lst)
-        atoms = "Atoms\n\n"
-        coords = self.rotate_positions(self._structure)
+        if not self.el_eam_lst or len(set(self.el_eam_lst)) != len(self.el_eam_lst):
+            raise ValueError("Expected a nonempty list of unique potential elements")
 
-        el_lst = self._structure.get_chemical_symbols()
-        for id_atom, (el, coord) in enumerate(zip(el_lst, coords)):
-            dim = len(self._structure.positions[0])
-            c = np.zeros(3)
-            c[:dim] = coord
-            atoms += (
-                f"{id_atom + 1:d} {species_lammps_id_dict[el]:d} {c[0]:.15f} {c[1]:.15f} {c[2]:.15f}"
-                + "\n"
-            )
-        return (
-            self.lammps_header(
-                structure=self._structure,
-                cell_dimensions=self.simulation_cell(),
-                species_lammps_id_dict=species_lammps_id_dict,
-            )
-            + atoms
-            + "\n"
+        atoms = self._structure.copy()
+        # A previous LAMMPS read can leave type IDs that override specorder.
+        atoms.set_array("type", None)
+        velocities = atoms.get_velocities()
+        moving = velocities is not None and not np.allclose(velocities, 0)
+        # Match the tabulated element masses used by the interactive interface.
+        atoms.set_array("masses", None)
+        if moving:
+            # The output parser and callers use pyiron velocities (Å/fs).
+            # ASE will apply its own conversion while writing the file.
+            scale = UnitConverter(self._units).pyiron_to_lammps("velocity")
+            scale /= convert(1.0, "velocity", "ASE", self._units)
+            atoms.set_velocities(velocities * scale)
+
+        self.prism = UnfoldingPrism(atoms.cell, digits=15)
+        buffer = StringIO()
+        write_lammps_data(
+            buffer,
+            atoms,
+            specorder=self.el_eam_lst,
+            prismobj=self.prism,
+            atom_style=atom_style,
+            units=self._units,
+            masses=True,
+            velocities=moving,
+            force_skew=self._force_skewed or is_skewed(atoms),
         )
-
-    def structure_charge(self):
-        """
-        Serialise the structure for LAMMPS ``atom_style charge``.
-
-        Writes the header followed by an ``Atoms`` block where each line has
-        the format ``atom-ID atom-type charge x y z``.  The per-atom charges
-        are read from :meth:`ase.atoms.Atoms.get_initial_charges`.  By
-        convention, LAMMPS atom type numbers are assigned alphabetically for
-        each chemical species.  Positions are rotated to the LAMMPS
-        upper-triangular cell frame.
-
-        Returns:
-            str: Complete LAMMPS data file content (header + atoms).
-        """
-        species_lammps_id_dict = self.get_lammps_id_dict(self.el_eam_lst)
-        atoms = "Atoms\n\n"
-        coords = self.rotate_positions(self._structure)
-        el_charge_lst = self._structure.get_initial_charges()
-        el_lst = self._structure.get_chemical_symbols()
-        for id_atom, (el, coord) in enumerate(zip(el_lst, coords)):
-            dim = len(self._structure.positions[0])
-            c = np.zeros(3)
-            c[:dim] = coord
-            atoms += (
-                f"{id_atom + 1:d} {species_lammps_id_dict[el]:d} {el_charge_lst[id_atom]:f} {c[0]:.15f} {c[1]:.15f} {c[2]:.15f}"
-                + "\n"
-            )
-        return (
-            self.lammps_header(
-                structure=self.structure,
-                cell_dimensions=self.simulation_cell(),
-                species_lammps_id_dict=species_lammps_id_dict,
-            )
-            + atoms
-            + "\n"
-        )
+        return buffer.getvalue()
 
     def rotate_positions(self, structure: Atoms) -> list[tuple[float, float, float]]:
         """
@@ -526,7 +499,7 @@ class LammpsStructure:
             file_name = posixpath.join(cwd, file_name)
 
         with pathlib.Path(file_name).open("w") as f:
-            f.writelines(self._string_input)
+            f.write(self._string_input)
 
 
 def is_skewed(structure: Atoms, tolerance: float = 1.0e-8) -> bool:
@@ -565,23 +538,23 @@ def write_lammps_datafile(
     LAMMPS via ``read_data`` in the input script.
 
     Args:
-        structure (ase.atoms.Atoms): Atomic structure to write.
+        structure (ase.atoms.Atoms): Atomic structure with velocities in Å/fs.
+            Uses tabulated element masses and leaves the input unchanged.
         potential_elements (numpy.ndarray or list[str]): Ordered list of
             element symbols matching the potential definition.  Determines the
             LAMMPS integer type IDs.
-        bond_dict (dict, optional): Bond topology used for ``"bond"`` and
-            ``"full"`` atom styles (pass ``None`` for ``"atomic"`` or
-            ``"charge"``).
+        bond_dict (dict, optional): Retained for API compatibility. For bonded
+            systems use LammpsStructureCompatibility directly.
         units (str): LAMMPS unit system (default: ``"metal"``).
         file_name (str): Output filename (default: ``"lammps.data"``).
         working_directory (str, optional): If given, the file is written to
             ``<working_directory>/<file_name>``.
-        atom_type (str): LAMMPS ``atom_style`` keyword; one of ``"atomic"``
-            (default), ``"charge"``, ``"bond"``, or ``"full"``.
+        atom_type (str): LAMMPS atom style, either "atomic" or "charge".
+        force_skewed (bool): Write tilt factors even for orthogonal cells.
     """
     lammps_str = LammpsStructure(bond_dict=bond_dict, units=units, atom_type=atom_type)
     lammps_str._force_skewed = force_skewed
-    lammps_str.el_eam_lst = cast(list[str], list(potential_elements))
+    lammps_str.el_eam_lst = list(potential_elements)
     lammps_str.structure = structure
     lammps_str.write_file(file_name=file_name, cwd=working_directory)
 

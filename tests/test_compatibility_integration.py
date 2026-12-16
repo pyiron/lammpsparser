@@ -57,3 +57,18 @@ class TestLammpsIntegration(unittest.TestCase):
         self.assertFalse(job_crashed)
         self.assertTrue(np.sum(parsed_output["generic"]["forces"][:, 0]) == 0.0)
         self.assertTrue(np.sum(parsed_output["generic"]["forces"][:, 2]) == 0.0)
+
+    def test_velocity_round_trip(self):
+        structure = bulk("Al")
+        velocities = np.array([[0.01, -0.02, 0.03]])
+        structure.set_velocities(velocities)
+        _, output, crashed = lammps_file_interface_function(
+            working_directory=self.working_directory,
+            structure=structure,
+            potential=self.potential,
+            calc_mode="static",
+            units="metal",
+        )
+        self.assertFalse(crashed)
+        np.testing.assert_allclose(output["generic"]["velocities"][0], velocities)
+        np.testing.assert_allclose(structure.get_velocities(), velocities)

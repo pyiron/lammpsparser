@@ -129,7 +129,7 @@ class Assignment(Expression):
     subsystem: bool
 
 
-class Potential(BaseModel, Expression):
+class Potential(Expression, BaseModel):
     """Base Pydantic model for a composable LAMMPS potential definition.
 
     Subclasses define a LAMMPS pair style, settings, pair coefficients, and,

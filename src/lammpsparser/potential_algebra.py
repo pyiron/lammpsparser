@@ -130,20 +130,79 @@ class Assignment(Expression):
 
 
 class Potential(BaseModel, Expression):
-    """Base Pydantic model for a LAMMPS potential definition."""
+    """Base Pydantic model for a composable LAMMPS potential definition.
+
+    Subclasses define a LAMMPS pair style, settings, pair coefficients, and,
+    for many-body potentials, element mapping.  Concrete subclasses should
+    use :meth:`on_pair` or :meth:`on_species` before calling
+    :meth:`Expression.to_lammps`.
+
+    The assignment operators are:
+
+    ``|``
+        Combine disjoint assignments; compilation raises
+        :class:`ValidationError` if two terms cover the same interaction.
+
+    ``+``
+        Overlay assignments deliberately, for example to mix scaled or
+        hybrid many-body and pairwise models.
+
+    Examples:
+        >>> lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+        >>> lj.on_pair("Ni", "Ar").potential is lj
+        True
+        >>> atoms = Atoms("NiAr", positions=[[0, 0, 0], [2.5, 0, 0]])
+        >>> lj.on_pair("Ni", "Ar").to_lammps(atoms).pair_style
+        'pair_style lj/cut 10.0'
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
     style: ClassVar[str]
     many_body: ClassVar[bool] = False
 
     def on_pair(self, a: str, b: str) -> Assignment:
-        """Assign the potential to one pair of species."""
+        """Assign this pairwise potential to exactly one species pair.
+
+        Args:
+            a: Chemical symbol for the first species.
+            b: Chemical symbol for the second species.
+
+        Returns:
+            A pairwise :class:`Assignment` containing ``(a, b)``.
+
+        Raises:
+            ValidationError: If this is a many-body potential.  Many-body
+                potentials must be assigned with :meth:`on_species`.
+
+        Example:
+            >>> lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+            >>> lj.on_pair("Ar", "Ni").species
+            ('Ar', 'Ni')
+        """
         if self.many_body:
             raise ValidationError("Many-body potentials require on_species()")
         return Assignment(self, (a, b), False)
 
     def on_species(self, *species: str) -> Assignment:
-        """Assign the potential to a unique set of species."""
+        """Assign this potential to a unique chemical subsystem.
+
+        Args:
+            *species: Chemical symbols belonging to the subsystem.  Symbols
+                must be nonempty and unique.
+
+        Returns:
+            A many-body :class:`Assignment` that covers all pair combinations
+            among the supplied symbols.
+
+        Raises:
+            ValidationError: If no symbols are supplied or duplicate symbols
+                are present.
+
+        Example:
+            >>> eam = EAMAlloy(file="NiAl.eam.alloy")
+            >>> eam.on_species("Ni", "Al").species
+            ('Ni', 'Al')
+        """
         if not species or len(set(species)) != len(species):
             raise ValidationError("Species must be nonempty and unique")
         return Assignment(self, species, True)
@@ -158,68 +217,332 @@ class Potential(BaseModel, Expression):
 
 
 class LennardJones(Potential):
-    """Shifted Lennard-Jones 12-6 potential using the ``lj/cut`` style."""
+    """A Lennard-Jones 12-6 pair potential using LAMMPS ``lj/cut``.
+
+    Parameters:
+        epsilon: Pair well depth in metal-energy units; must be non-negative.
+        sigma: Zero-crossing distance in metal-distance units; strictly positive.
+        cutoff: Pair cutoff in metal-distance units; strictly positive.
+
+    ``LennardJones`` is pairwise: assign it with :meth:`on_pair` and combine
+    assignments with ``|`` (reject overlaps) or ``+`` (allow an overlay).
+    Its epsilon and sigma are identical for every pair to which it is assigned.
+    Pairwise use is also why this potential has no ``mapping`` method: the
+    compiler emits a coefficient for each ordered pair type instead.
+
+    Examples:
+        >>> lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10.0)
+        >>> lj.coefficients("Ni", "Ar")
+        (0.1, 2.5)
+
+        Assign one interaction, and compile it for a two-species structure::
+
+            atoms = Atoms("NiAr", positions=[[0, 0, 0], [2.5, 0, 0]])
+            model = lj.on_pair("Ni", "Ar").to_lammps(atoms)
+            print(model.pair_style)
+            print(model.pair_coeff)
+            model.write_input("in.lammps")
+            model.write_data("structure.data")
+
+        The pair name order is normalized.  To cover all six pair types of a
+        three-species structure, use one ``on_pair`` assignment per type and
+        join them with ``|``.
+    """
 
     style = "lj/cut"
     epsilon: float = Field(ge=0)
     sigma: PositiveFloat
     cutoff: PositiveFloat
 
+    def on_pair(self, a: str, b: str) -> Assignment:
+        """Assign this potential to exactly one pair of chemical species.
+
+        Args:
+            a: Chemical symbol for the first species, such as ``"Ni"``.
+            b: Chemical symbol for the second species, such as ``"Ar"``.
+
+        Returns:
+            An :class:`Assignment` containing the two symbols and a pairwise
+            subsystem flag.  Its order is normalized by the compiler.
+
+        Example:
+            >>> lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+            >>> lj.on_pair("Ni", "Ar").species
+            ('Ni', 'Ar')
+        """
+        return super().on_pair(a, b)
+
+    def to_lammps(self, atoms: Atoms, *, check_files: bool = True) -> LammpsModel:
+        """Compile an assigned Lennard-Jones expression for ``atoms``.
+
+        Args:
+            atoms: ASE structure whose chemical symbols determine required
+                pair interactions.
+            check_files: Accepted for the common potential API.  It has no
+                effect because Lennard-Jones is parameter-based, not file-based.
+
+        Returns:
+            A :class:`LammpsModel` containing ``pair_style lj/cut``, pair
+            coefficients, and a copy of the input structure.
+
+        Raises:
+            ValidationError: If the structure is empty, a required pair is
+                missing, or assignments overlap when joined with ``|``.
+
+        Example:
+            >>> atoms = Atoms("NiAr", positions=[[0, 0, 0], [2.5, 0, 0]])
+            >>> lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+            >>> lj.on_pair("Ni", "Ar").to_lammps(atoms).pair_style
+            'pair_style lj/cut 10.0'
+        """
+        return super().to_lammps(atoms, check_files=check_files)
+
     def settings(self) -> tuple[float, ...]:
-        """Return the interaction cutoff."""
+        """Return the LAMMPS ``lj/cut`` settings tuple."""
         return (self.cutoff,)
 
     def coefficients(self, a: str, b: str) -> tuple[float, float]:
-        """Return epsilon and sigma for a pair of species."""
+        """Return epsilon and sigma for a pair of species.
+
+        Args:
+            a: First chemical symbol (used only for API consistency).
+            b: Second chemical symbol (used only for API consistency).
+
+        Returns:
+            ``(epsilon, sigma)``; both values come from this potential instance.
+
+        Example:
+            >>> lj = LennardJones(epsilon=0.5, sigma=2.2, cutoff=8)
+            >>> lj.coefficients("Fe", "Ni")
+            (0.5, 2.2)
+        """
         return (self.epsilon, self.sigma)
 
 
 class EAMAlloy(Potential):
-    """Embedded-atom potential using the ``eam/alloy`` file format."""
+    """An embedded-atom (many-body) potential using ``eam/alloy``.
+
+    Parameters:
+        file: Path to an EAM/alloy potential file.  Compilation resolves the
+            path to an absolute path and checks that it exists by default.
+        elements: Optional tuple of element symbols declared to be supported
+            by this file.  If supplied, every selected species is checked
+            against this tuple before compilation.
+
+    ``EAMAlloy`` must be assigned with :meth:`on_species`, not
+    :meth:`on_pair`, because EAM/alloy needs a mapping of structural species
+    to the elements stored in the potential file.  The element mapping can
+    include ``"NULL"`` for species that are absent from the selected subsystem.
+
+    Examples:
+        >>> eam = EAMAlloy(file="NiAl.eam.alloy", elements=("Ni", "Al"))
+        >>> eam.on_species("Ni", "Al").subsystem
+        True
+
+        In a hybrid expression, use it together with pair potentials::
+
+            lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)
+            expression = (
+                eam.on_species("Ni", "Al")
+                | lj.on_pair("Ni", "Ar")
+                | lj.on_pair("Al", "Ar")
+                | lj.on_pair("Ar", "Ar")
+            )
+    """
 
     style = "eam/alloy"
     many_body = True
     file: Path
     elements: tuple[str, ...] | None = None
 
+    def on_species(self, *species: str) -> Assignment:
+        """Assign the EAM potential to a selected chemical subsystem.
+
+        Args:
+            *species: Two or more element symbols normally stored in the EAM
+                file, such as ``("Ni", "Al")``.  A one-element tuple is also
+                valid and creates a mapping for that element.
+
+        Returns:
+            A many-body :class:`Assignment` whose selected species are passed
+            to :meth:`mapping` during compilation.
+
+        Raises:
+            ValidationError: If no species are supplied or a species name is
+                repeated.
+
+        Example:
+            >>> eam = EAMAlloy(file="NiAl.eam.alloy")
+            >>> eam.on_species("Ni", "Al").species
+            ('Ni', 'Al')
+        """
+        return super().on_species(*species)
+
+    def to_lammps(self, atoms: Atoms, *, check_files: bool = True) -> LammpsModel:
+        """Compile this EAM/alloy potential against an ASE structure.
+
+        Args:
+            atoms: ASE structure whose chemical symbols determine the mapping
+                order and the selected species in ``on_species``.
+            check_files: If true, verify that :attr:`file` exists; set false
+                when merely constructing or testing commands without a file.
+
+        Returns:
+            A compiled :class:`LammpsModel`.  The many-body term produces one
+            ``pair_coeff * *`` line with the resolved file and element mapping.
+
+        Example:
+            >>> atoms = Atoms("NiAl", positions=[[0, 0, 0], [2.5, 0, 0]])
+            >>> eam = EAMAlloy(file="NiAl.eam.alloy")
+            >>> model = eam.on_species("Ni", "Al").to_lammps(atoms, check_files=False)
+            >>> model.pair_style
+            'pair_style eam/alloy'
+        """
+        return super().to_lammps(atoms, check_files=check_files)
+
     def settings(self) -> tuple[object, ...]:
-        """Return settings for the pair style (none for EAM/alloy)."""
         return ()
 
     def mapping(
         self, species: tuple[str, ...], selected: tuple[str, ...]
     ) -> tuple[object, ...]:
-        """Map selected structure species to entries in the EAM file."""
+        """Build the EAM/alloy ``pair_coeff * *`` element mapping."""
         return (self.file.resolve(), *(s if s in selected else "NULL" for s in species))
 
 
 class ZBL(Potential):
-    """Ziegler-Biersack-Littmark potential using the ``zbl`` style."""
+    """A Ziegler-Biersack-Littmark potential using LAMMPS ``zbl``.
+
+    Parameters:
+        inner: Start of the ZBL inner cutoff interval.  Must be non-negative
+            and strictly lower than ``outer``.
+        outer: End of the ZBL cutoff interval.  Must be strictly positive and
+            strictly greater than ``inner``.
+
+    ZBL derives its pair coefficients from ASE atomic numbers.  Like
+    Lennard-Jones, it is pairwise and should be assigned with :meth:`on_pair`.
+    The cutoff settings are shared by every ZBL coefficient in the expression.
+
+    Example:
+        >>> zbl = ZBL(inner=0.5, outer=1.0)
+        >>> zbl.coefficients("Ni", "Ar")
+        (28, 18)
+    """
 
     style = "zbl"
     inner: float = Field(ge=0)
     outer: PositiveFloat
 
+    def on_pair(self, a: str, b: str) -> Assignment:
+        """Assign ZBL to one pair of chemical species.
+
+        Args:
+            a: Chemical symbol for the first species.
+            b: Chemical symbol for the second species.
+
+        Returns:
+            A pairwise :class:`Assignment`.  The symbols are validated against
+            the structure later, during compilation.
+
+        Example:
+            >>> ZBL(inner=0.5, outer=1.0).on_pair("Fe", "H").species
+            ('Fe', 'H')
+        """
+        return super().on_pair(a, b)
+
+    def to_lammps(self, atoms: Atoms, *, check_files: bool = True) -> LammpsModel:
+        """Compile ZBL assignments for an ASE atomic structure.
+
+        Args:
+            atoms: Structure used to discover species and missing pair
+                interactions.
+            check_files: Accepted for API consistency; ZBL has no potential
+                file, so this argument has no effect.
+
+        Returns:
+            A :class:`LammpsModel` containing ``pair_style zbl``, inner/outer
+            cutoffs, and atomic-number coefficients for each covered pair.
+
+        Example:
+            >>> atoms = Atoms("FeH", positions=[[0, 0, 0], [1.0, 0, 0]])
+            >>> zbl = ZBL(inner=0.5, outer=1.0)
+            >>> zbl.on_pair("Fe", "H").to_lammps(atoms).pair_style
+            'pair_style zbl 0.5 1.0'
+        """
+        return super().to_lammps(atoms, check_files=check_files)
+
     @model_validator(mode="after")
     def check_cutoffs(self) -> ZBL:
-        """Validate that the inner cutoff is lower than the outer cutoff."""
+        """Validate the ZBL cutoff interval."""
         if self.inner >= self.outer:
             raise ValueError("inner must be less than outer")
         return self
 
     def settings(self) -> tuple[float, float]:
-        """Return the inner and outer cutoffs."""
+        """Return the ZBL inner and outer cutoff settings."""
         return (self.inner, self.outer)
 
     def coefficients(self, a: str, b: str) -> tuple[int, int]:
-        """Return atomic numbers for a pair of species."""
+        """Return ASE atomic numbers for a pair of chemical symbols.
+
+        Args:
+            a: First chemical symbol.
+            b: Second chemical symbol.
+
+        Returns:
+            A pair of integer atomic numbers, as required by ``pair_coeff``.
+
+        Raises:
+            KeyError: If a symbol has no ASE atomic-number entry.
+
+        Example:
+            >>> zbl = ZBL(inner=0.5, outer=1.0)
+            >>> zbl.coefficients("Ni", "Ar")
+            (28, 18)
+        """
         from ase.data import atomic_numbers
 
         return (atomic_numbers[a], atomic_numbers[b])
 
 
 class PACE(Potential):
-    """Atomic Cluster Expansion potential using the ``pace`` style."""
+    """An Atomic Cluster Expansion potential using LAMMPS ``pace``.
+
+    Parameters:
+        file: Path to the PACE potential file.
+        elements: Optional tuple of chemical symbols supported by the file.
+        extrapolation: Enable ``pace/extrapolation`` and require ``asi``.
+        asi: ASI extrapolation file used only with ``extrapolation=True``.
+        algorithm: Select ``"product"`` or ``"recursive"`` basis evaluation.
+        product: Legacy shorthand for the ``product`` PACE algorithm.
+        recursive: Legacy shorthand for the ``recursive`` PACE algorithm.
+        chunksize: Optional positive PACE/Kokkos chunk size.
+        neigh: Optional neighbor-setting mode: ``"auto"``, ``"shared"``, or
+            ``"global"``.
+
+    PACE is many-body and must be assigned with :meth:`on_species`.  One PACE
+    assignment maps the selected structural elements to a ``pair_coeff * *``
+    line.  Unselected structural species are represented by ``"NULL"``.
+
+    Examples:
+        >>> pace = PACE(file="NiAl.yaml", product=True)
+        >>> pace.on_species("Ni", "Al").species
+        ('Ni', 'Al')
+
+        Extrapolation requires both a PACE file and an ASI file::
+
+            pace = PACE(
+                file="NiAl.yaml",
+                extrapolation=True,
+                asi="NiAl.asi",
+                chunksize=64,
+                neigh="auto",
+            )
+            model = pace.on_species("Ni", "Al").to_lammps(
+                atoms,
+                check_files=False,
+            )
+    """
 
     style = "pace"
     many_body = True
@@ -232,6 +555,56 @@ class PACE(Potential):
     recursive: bool = False
     chunksize: PositiveInt | None = None
     neigh: Literal["auto", "shared", "global"] | None = None
+
+    def on_species(self, *species: str) -> Assignment:
+        """Assign PACE to a selected chemical subsystem.
+
+        Args:
+            *species: Unique chemical symbols expected by the PACE potential,
+                for example ``("Ni", "Al")``.
+
+        Returns:
+            A many-body :class:`Assignment` that covers all pair combinations
+            inside the selected species tuple.
+
+        Raises:
+            ValidationError: If no species are supplied or names are repeated.
+
+        Example:
+            >>> pace = PACE(file="NiAl.yaml")
+            >>> pace.on_species("Ni", "Al").species
+            ('Ni', 'Al')
+        """
+        return super().on_species(*species)
+
+    def to_lammps(self, atoms: Atoms, *, check_files: bool = True) -> LammpsModel:
+        """Compile PACE assignments against an ASE atomic structure.
+
+        Args:
+            atoms: Structure whose chemical symbols determine both the mapping
+                order and complete interaction coverage.
+            check_files: If true, verify the PACE file and, for extrapolation,
+                the ASI file.  Set false for command construction when files
+                are not locally available.
+
+        Returns:
+            A :class:`LammpsModel` with ``pace`` or ``pace/extrapolation`` in
+            ``pair_style`` and a single mapping ``pair_coeff * *`` command.
+
+        Raises:
+            ValidationError: If a required file is missing, extrapolation
+                options are inconsistent, or selected elements are unsupported.
+
+        Example:
+            >>> atoms = Atoms("NiAl", positions=[[0, 0, 0], [2.5, 0, 0]])
+            >>> pace = PACE(file="NiAl.yaml", algorithm="recursive")
+            >>> pace.on_species("Ni", "Al").to_lammps(
+            ...     atoms,
+            ...     check_files=False,
+            ... ).pair_style
+            'pair_style pace recursive'
+        """
+        return super().to_lammps(atoms, check_files=check_files)
 
     @model_validator(mode="after")
     def check_pace_options(self) -> PACE:

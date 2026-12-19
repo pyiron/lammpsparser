@@ -8,6 +8,7 @@ from lammpsparser.potential_algebra import (
     ZBL,
     EAMAlloy,
     LennardJones,
+    Potentials,
     ValidationError,
     token,
 )
@@ -25,6 +26,26 @@ class AtomsStub:
 
 
 class TestPotentialAlgebra(unittest.TestCase):
+    def test_potential_namespace(self):
+        types = {
+            "LennardJones": LennardJones,
+            "EAMAlloy": EAMAlloy,
+            "ZBL": ZBL,
+            "PACE": PACE,
+        }
+        self.assertEqual(
+            {name for name in dir(Potentials) if not name.startswith("_")}, set(types)
+        )
+        for name, potential_type in types.items():
+            with self.subTest(name=name):
+                self.assertIs(getattr(Potentials, name), potential_type)
+        model = Potentials.LennardJones(epsilon=0.1, sigma=2.5, cutoff=10).to_lammps(
+            Atoms("Ar")
+        )
+        self.assertEqual(
+            model.commands, ("pair_style lj/cut 10.0", "pair_coeff 1 1 0.1 2.5")
+        )
+
     def test_potential_method_interfaces(self):
         pairwise = (
             LennardJones(epsilon=0.1, sigma=2.5, cutoff=10),

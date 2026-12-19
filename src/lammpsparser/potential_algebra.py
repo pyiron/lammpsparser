@@ -3,6 +3,9 @@
 The expression API combines pair and many-body potentials, validates that all
 interactions in an atomic structure are covered, and compiles the result to
 ``pair_style`` and ``pair_coeff`` commands.
+
+Use ``Potentials`` to discover the available potential types, for example
+``Potentials.LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)``.
 """
 
 from __future__ import annotations
@@ -660,6 +663,15 @@ class PACE(ManyBodyPotential):
 # Common capitalization aliases for user-facing imports.
 Pace = PACE
 ACE = PACE
+
+
+class Potentials:
+    """Namespace for the available potential types."""
+
+    LennardJones = LennardJones
+    EAMAlloy = EAMAlloy
+    ZBL = ZBL
+    PACE = PACE
 
 
 @dataclass

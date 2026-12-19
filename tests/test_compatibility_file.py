@@ -10,9 +10,50 @@ from ase.build import bulk
 from lammpsparser.compatibility.data import CalcMDInput, CalcMinimizeInput
 from lammpsparser.compatibility.file import (
     _get_potential,
+    _prepare_calculation,
     lammps_file_interface_function,
 )
 from lammpsparser.potential import get_potential_by_name
+from lammpsparser.potential_algebra import LennardJones
+
+
+class TestCompiledModelUnits(unittest.TestCase):
+    def test_units(self):
+        structure = bulk("Al", cubic=True)
+        model = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10).to_lammps(structure)
+
+        for kwargs in (
+            {},
+            {"units": "metal"},
+            {"input_control_file": {"units": " metal "}},
+        ):
+            with self.subTest(kwargs=kwargs):
+                commands, _, _, _ = _prepare_calculation(structure, model, **kwargs)
+                self.assertIn(["units", "metal"], [line.split() for line in commands])
+                self.assertIn("pair_coeff 1 1 0.1 2.5", commands)
+
+        for kwargs in (
+            {"units": "real"},
+            {"units": "lj"},
+            {"units": "real", "input_control_file": {"units": "metal"}},
+            {"input_control_file": {"units": "real"}},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaisesRegex(
+                    NotImplementedError, "LammpsModel requires metal units"
+                ):
+                    _prepare_calculation(structure, model, **kwargs)
+
+    def test_legacy_potential_allows_non_metal_units(self):
+        structure = bulk("Al", cubic=True)
+        potential = pandas.Series(
+            {
+                "Species": ["Al"],
+                "Config": ["pair_style lj/cut 10", "pair_coeff 1 1 0.1 2.5"],
+            }
+        )
+        commands, _, _, _ = _prepare_calculation(structure, potential, units="real")
+        self.assertIn("units real", commands)
 
 
 class TestCompatibilityFile(unittest.TestCase):

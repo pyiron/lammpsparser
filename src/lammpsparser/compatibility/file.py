@@ -18,6 +18,7 @@ from lammpsparser.compatibility.constraints import set_selective_dynamics
 from lammpsparser.compatibility.data import CalcMDInput, CalcMinimizeInput
 from lammpsparser.output import parse_lammps_output
 from lammpsparser.potential import get_potential_by_name
+from lammpsparser.potential_algebra import LammpsModel
 from lammpsparser.structure import write_lammps_datafile
 
 
@@ -188,6 +189,15 @@ def _prepare_calculation(
     dump_path: str = "dump.out",
 ):
     """Build the command sequence and resolve the structure for either backend."""
+    if isinstance(potential, LammpsModel) and (
+        units != "metal"
+        or (
+            input_control_file is not None
+            and input_control_file.get("units", "metal").strip() != "metal"
+        )
+    ):
+        raise NotImplementedError("LammpsModel requires metal units")
+
     if calc_dataclass is not None:
         if isinstance(calc_dataclass, CalcMDInput):
             calc_mode = "md"
@@ -435,6 +445,10 @@ def _get_potential(potential, resource_path: str | None = None):
         potential_dataframe = potential.iloc[0]
     elif isinstance(potential, pandas.Series):
         potential_dataframe = potential
+    elif isinstance(potential, LammpsModel):
+        potential_dataframe = pandas.Series(
+            {"Species": potential.species, "Config": potential.commands}
+        )
     else:
         raise TypeError()
 

@@ -20,34 +20,14 @@ class LammpsStructureCompatibility(LammpsStructure):
         super().__init__(bond_dict=bond_dict, units=units, atom_type=atom_type)
         self._molecule_ids: list[int] | None = []
 
-    @property
-    def structure(self) -> Atoms | None:
-        """The ASE :class:`~ase.atoms.Atoms` object associated with this instance."""
-        return self._structure
-
-    @structure.setter
-    def structure(self, structure):
-        """
-        Set the atomic structure and serialise it to the internal LAMMPS data string.
-
-        Dispatches to :meth:`structure_full`, :meth:`structure_bond`,
-        :meth:`structure_charge`, or :meth:`structure_atomic` based on
-        ``self._atom_type``.
-
-        Args:
-            structure (ase.atoms.Atoms): The structure to serialise.
-        """
-        self._structure = structure
+    def _serialize(self) -> str:
         if self._atom_type == "full":
             input_str = self.structure_full()
         elif self._atom_type == "bond":
             input_str = self.structure_bond()
-        elif self._atom_type == "charge":
-            input_str = self.structure_charge()
-        else:  # self._atom_type == 'atomic'
-            input_str = self.structure_atomic()
-
-        self._string_input = input_str + self._get_velocities_input_string()
+        else:
+            return super()._serialize()
+        return input_str + self._get_velocities_input_string()
 
     @property
     def molecule_ids(self) -> list[int] | np.ndarray:

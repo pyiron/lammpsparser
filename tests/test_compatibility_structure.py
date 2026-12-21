@@ -1,9 +1,11 @@
 import unittest
+from io import StringIO
 from unittest.mock import patch
 
 import numpy as np
 from ase.atoms import Atoms
 from ase.build import bulk
+from ase.io.lammpsdata import read_lammps_data
 
 from lammpsparser.compatibility.structure import (
     LammpsStructureCompatibility,
@@ -71,7 +73,8 @@ class TestLammpsStructureCompatibilitySetterAtomic(unittest.TestCase):
         lsc.structure = structure
         self.assertIs(lsc._structure, structure)
         self.assertIn("Atoms", lsc._string_input)
-        self.assertIn("1.500000", lsc._string_input)
+        result = read_lammps_data(StringIO(lsc._string_input))
+        np.testing.assert_allclose(result.get_initial_charges(), [1.5])
 
 
 class TestLammpsStructureCompatibilitySetterBond(unittest.TestCase):

@@ -4,12 +4,14 @@ import pathlib
 import sys
 import types
 import unittest
+from io import StringIO
 from shutil import rmtree
 from unittest.mock import patch
 
 import numpy as np
 from ase.atoms import Atoms
 from ase.build import bulk
+from ase.io.lammpsdata import read_lammps_data
 
 from lammpsparser import write_lammps_structure
 from lammpsparser.structure import (
@@ -106,76 +108,69 @@ class TestLammpsStructure(unittest.TestCase):
             units="metal",
             working_directory=self.output_folder,
         )
-        with pathlib.Path(os.path.join(self.output_folder, "lammps.data")).open() as f:
-            self.assertEqual(
-                [
-                    l
-                    for l in f
-                    if "xlo xhi" not in l
-                    and "ylo yhi" not in l
-                    and "zlo zhi" not in l
-                    and "xy xz yz" not in l
-                ],
-                [
-                    "Start File for LAMMPS \n",
-                    "1 atoms \n",
-                    "3 atom types \n",
-                    "\n",
-                    "\n",
-                    "Masses\n",
-                    "\n",
-                    "  1 58.693400  # (Ni) \n",
-                    "  2 26.981538  # (Al) \n",
-                    "  3 1.008000  # (H) \n",
-                    "\n",
-                    "Atoms\n",
-                    "\n",
-                    "1 2 0.000000000000000 0.000000000000000 0.000000000000000\n",
-                    "\n",
-                    "Velocities\n",
-                    "\n",
-                    "1 1414.213562 816.496581 577.350269\n",
-                ],
-            )
+        path = pathlib.Path(self.output_folder) / "lammps.data"
+        data = path.read_text()
+        self.assertIn("xy xz yz", data)
+        self.assertIn("3 atom types", data)
+        self.assertIn("Masses", data)
+        result = read_lammps_data(str(path))
+        np.testing.assert_array_equal(result.arrays["type"], [2])
+        np.testing.assert_allclose(result.get_masses(), structure.get_masses())
+        np.testing.assert_allclose(result.positions, 0)
+        np.testing.assert_allclose(
+            result.cell, UnfoldingPrism(structure.cell).lammps_tilt
+        )
+        velocity = data.split("Velocities")[1].split()
+        np.testing.assert_allclose(
+            np.array(velocity, float), [1, 1414.213562, 816.496581, 577.350269]
+        )
+        np.testing.assert_allclose(structure.get_velocities(), 1)
 
     def test_structure_atomic_cubic(self):
         structure = bulk("Al", a=4.0, cubic=True)
-        write_lammps_structure(
-            structure=structure,
-            potential_elements=["Ni", "Al", "H"],
-            file_name="lammps_cubic.data",
-            units="metal",
-            working_directory=self.output_folder,
-        )
-        with pathlib.Path(
-            os.path.join(self.output_folder, "lammps_cubic.data")
-        ).open() as f:
-            self.assertEqual(
-                f.readlines(),
-                [
-                    "Start File for LAMMPS \n",
-                    "4 atoms \n",
-                    "3 atom types \n",
-                    "\n",
-                    "0. 4.000000000000000 xlo xhi\n",
-                    "0. 4.000000000000000 ylo yhi\n",
-                    "0. 4.000000000000000 zlo zhi\n",
-                    "\n",
-                    "Masses\n",
-                    "\n",
-                    "  1 58.693400  # (Ni) \n",
-                    "  2 26.981538  # (Al) \n",
-                    "  3 1.008000  # (H) \n",
-                    "\n",
-                    "Atoms\n",
-                    "\n",
-                    "1 2 0.000000000000000 0.000000000000000 0.000000000000000\n",
-                    "2 2 0.000000000000000 2.000000000000000 2.000000000000000\n",
-                    "3 2 2.000000000000000 0.000000000000000 2.000000000000000\n",
-                    "4 2 2.000000000000000 2.000000000000000 0.000000000000000\n",
-                    "\n",
-                ],
-            )
+        structure.set_array("type", np.ones(len(structure), dtype=int))
+        structure.set_masses([28.0] * len(structure))
+        path = pathlib.Path(self.output_folder) / "lammps_cubic.data"
+        for force in (False, True):
+            with self.subTest(force_skewed=force):
+                write_lammps_structure(
+                    structure,
+                    ["Ni", "Al", "H"],
+                    file_name=str(path),
+                    force_skewed=force,
+                )
+                data = path.read_text()
+                self.assertEqual("xy xz yz" in data, force)
+                self.assertNotIn("Velocities", data)
+                result = read_lammps_data(str(path))
+                np.testing.assert_allclose(result.cell, structure.cell)
+                np.testing.assert_allclose(result.positions, structure.positions)
+                np.testing.assert_array_equal(result.arrays["type"], [2] * 4)
+                np.testing.assert_allclose(result.get_masses(), 26.981538, rtol=1e-6)
+                np.testing.assert_array_equal(structure.arrays["type"], [1] * 4)
+                np.testing.assert_allclose(structure.get_masses(), 28.0)
+
+    def test_unsupported_atom_styles(self):
+        for style in ("full", "bond", "unknown"):
+            with (
+                self.subTest(style=style),
+                self.assertRaisesRegex(ValueError, "Unsupported atom style"),
+            ):
+                write_lammps_structure(
+                    bulk("Al"),
+                    ["Al"],
+                    atom_type=style,
+                    working_directory=self.output_folder,
+                )
+
+    def test_small_tilt(self):
+        atoms = bulk("Al", a=10, cubic=True)
+        atoms.cell[1, 0] = 0.0015
+        writer = LammpsStructure()
+        writer.el_eam_lst = ["Al"]
+        writer.structure = atoms
+        result = read_lammps_data(StringIO(writer._string_input))
+        np.testing.assert_allclose(result.cell, atoms.cell)
 
     def test_lammps_structure(self):
         ls = LammpsStructure()
@@ -316,30 +311,20 @@ class TestLammpsStructure(unittest.TestCase):
         self.assertEqual(velocity_str, "Velocities\n\n1 1.500000 2.500000\n")
 
     def test_structure_charge(self):
-        atoms = Atoms("Fe1", positions=np.zeros((1, 3)), cell=np.eye(3))
-        atoms.set_initial_charges(charges=np.ones(len(atoms)) * 2.0)
-        lmp_structure = LammpsStructure(atom_type="charge")
-        lmp_structure._el_eam_lst = ["Fe"]
-        lmp_structure.structure = atoms
-        self.assertEqual(
-            lmp_structure._string_input.split("\n"),
-            [
-                "Start File for LAMMPS ",
-                "1 atoms ",
-                "1 atom types ",
-                "",
-                "0. 1.000000000000000 xlo xhi",
-                "0. 1.000000000000000 ylo yhi",
-                "0. 1.000000000000000 zlo zhi",
-                "",
-                "Masses",
-                "",
-                "  1 55.845000  # (Fe) ",
-                "",
-                "Atoms",
-                "",
-                "1 1 2.000000 0.000000000000000 0.000000000000000 0.000000000000000",
-                "",
-                "",
-            ],
-        )
+        atoms = Atoms("FeO", positions=[[0, 0, 0], [1, 2, 3]], cell=[5] * 3)
+        atoms.set_initial_charges([1.25, -1.25])
+        atoms.set_velocities([[0.01, 0, 0], [0, -0.02, 0]])
+        for units, scale in (("metal", 1000), ("real", 1)):
+            with self.subTest(units=units):
+                writer = LammpsStructure(atom_type="charge", units=units)
+                writer.el_eam_lst = ["O", "Fe"]
+                writer.structure = atoms
+                data = writer._string_input
+                result = read_lammps_data(StringIO(data), units=units)
+                np.testing.assert_allclose(result.get_initial_charges(), [1.25, -1.25])
+                np.testing.assert_array_equal(result.arrays["type"], [2, 1])
+                np.testing.assert_allclose(result.positions, atoms.positions)
+                rows = np.loadtxt(StringIO(data.split("Velocities")[1]))
+                np.testing.assert_allclose(rows[:, 1:], atoms.get_velocities() * scale)
+                writer.structure = atoms
+                self.assertEqual(data, writer._string_input)

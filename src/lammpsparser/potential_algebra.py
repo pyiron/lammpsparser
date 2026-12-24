@@ -781,20 +781,6 @@ class LammpsModel:
             + ("run 0\n" if run_zero else "")
         )
 
-    def runtime_validate(self) -> None:
-        """Write temporary files and run the model with LAMMPS once."""
-        from tempfile import TemporaryDirectory
-
-        from lammps import lammps
-
-        with TemporaryDirectory() as d:
-            data = Path(d) / "structure.data"
-            script = Path(d) / "in.lammps"
-            self.write_data(data)
-            self.write_input(script, data)
-            with lammps(cmdargs=["-screen", "none", "-log", "none"]) as lmp:
-                lmp.file(str(script))
-
 
 def compile_expression(
     expr: Expression,

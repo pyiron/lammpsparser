@@ -204,6 +204,7 @@ class TestPotentialAlgebra(unittest.TestCase):
         ).to_lammps(AtomsStub())
         self.assertTrue(overlay.pair_style.startswith("pair_style hybrid/overlay "))
         self.assertEqual(len(overlay.pair_coeff), 7)
+        self.assertRaises(ValueError, ZBL, inner=5, outer=4)
 
     def test_single_scaled_substyle_and_nonfinite_combined_weight(self):
         lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)

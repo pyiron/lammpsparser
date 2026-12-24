@@ -193,7 +193,7 @@ class TestPotentialAlgebra(unittest.TestCase):
         self.assertTrue(m.pair_style.startswith("pair_style hybrid/scaled 0.7 lj/cut"))
         self.assertEqual(len(m.pair_coeff), 12)
         with self.assertRaises(ValidationError):
-            _ = math.inf * l 
+            _ = math.inf * l
 
     def test_hybrid_duplicate_styles_and_overlay(self):
         lj = LennardJones(epsilon=0.1, sigma=2.5, cutoff=10)

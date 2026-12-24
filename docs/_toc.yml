@@ -3,4 +3,5 @@ root: README
 chapters:
 - file: example.ipynb
 - file: interactive.ipynb
+- file: potential_algebra.ipynb
 - file: api.rst

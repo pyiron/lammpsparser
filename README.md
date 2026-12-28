@@ -47,7 +47,7 @@ to parse the LAMMPS output files, namely the `log.lammps`, `dump.out` and `dump.
 ```python
 from lammpsparser import parse_lammps_output_files
 
-parse_lammps_output_files(
+output = parse_lammps_output_files(
     working_directory,
     structure,
     potential_elements,
@@ -62,10 +62,9 @@ contains the output files. The `structure` parameter reefers to the `ase.atoms.A
 template to parse the structure from the dump files. This structure is again required as LAMMPS internally references 
 elements only by an index, so the template structure is required to map the elements from the interatomic potential back
 to the elements of the `ase.atoms.Atoms` object. In the same way the `potential_elements` refers to the list of 
-elements implemented in the specific interatomic potential. The `units` parameter refers to the LAMMPS internal 
-[units](https://docs.lammps.org/units.html) to convert the `ase.atoms.Atoms` object which is defined in Angstrom to the 
-length scale of the LAMMPS simulation. Finally, the parameters `dump_h5_file_name`, `dump_out_file_name` and `log_lammps_file_name`
-refer to the output file names. 
+elements implemented in the specific interatomic potential. Set `units` to the
+[LAMMPS unit style](https://docs.lammps.org/units.html) used in the simulation.
+The parameters `dump_h5_file_name`, `dump_out_file_name` and `log_lammps_file_name` specify the output file names.
 
 For the `dump.out` file the following LAMMPS `dump` command should be added to the LAMMPS input file:
 ```
@@ -79,6 +78,20 @@ thermo_style custom step temp pe etotal pxx pxy pxz pyy pyz pzz vol
 thermo_modify format float %20.15g
 thermo 100
 ```
+
+### Output units and conversion warnings
+
+`parse_lammps_output_files()` converts recognized quantities to
+[pyiron units](https://pyiron.readthedocs.io/en/latest/source/faq.html#what-units-does-pyiron-use).
+This is a unit convention; you do not need to install pyiron. For example, with `units="metal"`,
+the parser converts the pressure tensor from bar to GPa and velocities from Angstrom/ps to
+Angstrom/fs. Positions remain in Angstrom and energies such as `energy_pot` remain in eV.
+
+If the parser does not recognize a label, it issues a `UserWarning` and leaves those values
+in their original units. For example, adding `density` to the `thermo_style` command above
+produces a warning about `Density`. In a three-dimensional `metal` simulation,
+`output["lammps"]["Density"]` is still in g/cm^3, while `output["generic"]["pressures"]`
+is in GPa. The warning applies only to the named quantity.
 
 ## Usage 
 Currently, the `lammpsparser` parser is primarily used in the [pyiron_atomistics](https://github.com/pyiron/pyiron_atomistics) 

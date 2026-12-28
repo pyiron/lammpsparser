@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import pandas
 from ase.atoms import Atoms
 from ase.data import atomic_masses, atomic_numbers
 
@@ -70,7 +71,7 @@ def _create_structure(lmp, structure, species, units, atom_type, force_skewed):
 def lammps_interactive_interface_function(
     working_directory: str,
     structure: Atoms,
-    potential: str,
+    potential: str | pandas.DataFrame | pandas.Series,
     calc_mode: str = "static",
     calc_kwargs: dict | None = None,
     calc_dataclass: CalcMDInput | CalcMinimizeInput | None = None,

@@ -48,8 +48,7 @@ GPA_TO_BARYE = spc.giga / (spc.micro * spc.bar)  # "barye" = 1e-6 bar
 GPA_TO_PA = spc.giga
 
 # Conversions for most of the Lammps units to Pyiron units
-# Lammps units source doc: https://lammps.sandia.gov/doc/units.html
-# Pyrion units source doc: https://pyiron.readthedocs.io/en/latest/source/faq.html
+# LAMMPS units: https://docs.lammps.org/units.html
 # At time of writing, not all these conversion factors are used, but may be helpful later.
 
 LAMMPS_UNIT_CONVERSIONS: dict[str, dict[str, float]] = {
@@ -165,14 +164,18 @@ for key, val in _conversion_dict.items():
 
 
 class UnitConverter:
-    """This is a class to aid conversion of physical quantities between LAMMPS and pyiron units."""
+    """Convert between LAMMPS units and the `pyiron unit convention
+    <https://pyiron.readthedocs.io/en/latest/source/faq.html#what-units-does-pyiron-use>`_.
+
+    The conversion factors are defined here; pyiron is not required.
+    """
 
     def __init__(self, units: str):
         """
-        Initialize the class by specifiying the type of lammps units used
+        Specify the unit style used in the LAMMPS simulation.
 
         Args:
-            units (str): The type of LAMMPS units used (eg. metal, real, cgs, lj, etc.)
+            units (str): One of ``metal``, ``real``, ``si``, ``cgs`` or ``electron``.
 
         """
         self._units = units
@@ -222,14 +225,17 @@ class UnitConverter:
         self, array: np.ndarray | list, label: str
     ) -> np.ndarray:
         """
-        Convert a labelled numpy array into pyiron units based on the physical quantity the label corresponds to
+        Convert an array to pyiron units using its label to identify the quantity.
 
         Args:
             array (numpy.ndarray/list): The array to be converted
-            label (str): The label of the quantity (must be a key in the dictionary `quantity_dict`)
+            label (str): A quantity label, e.g. ``velocities`` or ``time``.
 
         Returns:
-            ndarray: The array after conversion
+            ndarray: The converted values, or the original values for an unknown label.
+
+        Warns:
+            UserWarning: If the label is not in ``quantity_dict``.
 
         """
         if label in quantity_dict:

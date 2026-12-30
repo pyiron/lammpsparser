@@ -74,9 +74,10 @@ def parse_lammps_output(
     Parse all output files from a finished LAMMPS calculation.
 
     Looks for a dump file (H5MD format preferred, text format as fallback) and
-    a log file in ``working_directory``, converts all quantities from the
-    LAMMPS unit system to ASE units (Å, eV, ps, …), and returns the
-    results in a nested dictionary that can be stored directly in an HDF5 file.
+    a log file in ``working_directory``. Recognized quantities are converted
+    from the specified LAMMPS unit style to the pyiron unit convention
+    (Å, eV, fs, GPa, etc.) by :class:`~lammpsparser.units.UnitConverter`.
+    The results are returned in a nested dictionary suitable for HDF5 storage.
 
     The function resolves the LAMMPS triclinic-to-orthogonal coordinate
     rotation via :class:`~lammpsparser.structure.UnfoldingPrism` and re-maps
@@ -107,13 +108,16 @@ def parse_lammps_output(
     Returns:
         dict: Nested dictionary with two top-level keys:
 
-        - ``"generic"`` - quantities stored in ASE units:
+        - ``"generic"`` - standard quantities and per-atom computes:
           ``"steps"``, ``"cells"``, ``"positions"``, ``"forces"``,
           ``"velocities"``, ``"indices"``, ``"temperature"``,
           ``"energy_pot"``, ``"energy_tot"``, ``"volume"``,
-          ``"pressures"`` (if available), and any per-atom computes.
-        - ``"lammps"`` – raw LAMMPS-specific thermo columns that have no
-          generic equivalent.
+          ``"pressures"`` (if available), etc.
+        - ``"lammps"`` - other thermo columns, such as ``"Density"``.
+
+    Warns:
+        UserWarning: If a label has no known conversion, its values retain
+            their original units in either output dictionary.
 
     Raises:
         FileNotFoundError: If neither the H5MD nor the text dump file exists.

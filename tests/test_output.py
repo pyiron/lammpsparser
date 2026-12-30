@@ -660,21 +660,16 @@ class TestLammpsOutput(unittest.TestCase):
             )
 
     def test_parse_output_extra_log_column(self):
-        # Cover line 114: column in log that is not in generic_keys_lst goes to hdf_lammps
         import tempfile
-        import warnings
 
         structure = bulk("Al", a=4.0, cubic=True)
         log_content = (
             "LAMMPS log\n"
-            "   Step          Temp          KinEng         PotEng         TotEng"
-            "          Pxx            Pxy            Pxz            Pyy            Pyz"
-            "            Pzz           Volume\n"
-            "         0   0.0   0.0   -17.8   -17.8   0.0   0.0   0.0   0.0   0.0   0.0   43.6\n"
+            "Step Temp KinEng PotEng TotEng Pxx Pxy Pxz Pyy Pyz Pzz Volume Density\n"
+            "0 0.0 0.0 -17.8 -17.8 10000 0 0 10000 0 10000 43.6 2.7\n"
             "Loop time of 0.0 on 1 procs for 0 steps with 4 atoms\n"
         )
         with tempfile.TemporaryDirectory() as tmpdir:
-            # Write log file with extra "KinEng" column
             log_path = os.path.join(tmpdir, "log.lammps")
             with pathlib.Path(log_path).open("w") as f:
                 f.write(log_content)
@@ -684,16 +679,18 @@ class TestLammpsOutput(unittest.TestCase):
             dump_src = os.path.join(self.static_folder, "full_job", "dump.out")
             shutil.copy(dump_src, os.path.join(tmpdir, "dump.out"))
 
-            with warnings.catch_warnings(record=True):
-                warnings.simplefilter("always")
+            with self.assertWarnsRegex(UserWarning, "Density"):
                 output = parse_lammps_output_files(
                     working_directory=tmpdir,
                     structure=structure,
                     potential_elements=["Al"],
                     units="metal",
                 )
-            # "KinEng" column is not a generic key, so it goes to hdf_lammps
             self.assertIn("KinEng", output["lammps"])
+            np.testing.assert_array_equal(output["lammps"]["Density"], [2.7])
+            np.testing.assert_allclose(
+                output["generic"]["pressures"][0], np.eye(3), atol=1e-12
+            )
 
 
 if __name__ == "__main__":

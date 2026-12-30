@@ -1,6 +1,8 @@
+import inspect
 import os
 import pathlib
 import shutil
+import typing
 import unittest
 
 import numpy as np
@@ -10,9 +12,13 @@ from ase.build import bulk
 from lammpsparser.compatibility.data import CalcMDInput, CalcMinimizeInput
 from lammpsparser.compatibility.file import (
     _get_potential,
+    _prepare_calculation,
     lammps_file_interface_function,
 )
-from lammpsparser.potential import get_potential_by_name
+from lammpsparser.compatibility.interactive import (
+    lammps_interactive_interface_function,
+)
+from lammpsparser.potential import get_potential_by_name, get_potential_dataframe
 
 
 class TestCompatibilityFile(unittest.TestCase):
@@ -872,6 +878,37 @@ class TestCompatibilityFile(unittest.TestCase):
         with open(self.working_dir + "/lmp.in", "r") as f:
             content = f.readlines()
         self.assertIn("variable thermotime equal 1\n", content)
+
+    def test_potential_dataframe_and_type_annotations(self):
+        potential_df = get_potential_dataframe(
+            structure=self.structure,
+            resource_path=os.path.join(self.static_path, "potential"),
+        )
+        _shell_output, _parsed_output, job_crashed = lammps_file_interface_function(
+            working_directory=self.working_dir,
+            structure=self.structure,
+            potential=potential_df,
+            calc_mode="static",
+            units=self.units,
+            lmp_command="cp "
+            + str(os.path.join(self.static_path, "compatibility_output"))
+            + "/* .",
+            resource_path=os.path.join(self.static_path, "potential"),
+        )
+        self.assertFalse(job_crashed)
+        expected = {str, pandas.DataFrame, pandas.Series}
+        for func in (
+            lammps_file_interface_function,
+            lammps_interactive_interface_function,
+            _prepare_calculation,
+            _get_potential,
+        ):
+            hints = typing.get_type_hints(func)
+            self.assertEqual(set(typing.get_args(hints["potential"])), expected)
+        self.assertEqual(
+            inspect.signature(lammps_interactive_interface_function),
+            inspect.signature(lammps_file_interface_function),
+        )
 
 
 class TestGlassPotential(unittest.TestCase):

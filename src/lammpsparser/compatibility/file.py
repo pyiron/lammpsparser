@@ -24,7 +24,7 @@ from lammpsparser.structure import write_lammps_datafile
 def lammps_file_interface_function(
     working_directory: str,
     structure: Atoms,
-    potential: str,
+    potential: str | pandas.DataFrame | pandas.Series,
     calc_mode: str = "static",
     calc_kwargs: dict | None = None,
     calc_dataclass: CalcMDInput | CalcMinimizeInput | None = None,
@@ -64,7 +64,8 @@ def lammps_file_interface_function(
     Args:
         working_directory (str): directory in which the LAMMPS calculation is executed
         structure (Atoms): ase.atoms.Atoms - atomistic structure
-        potential (str): Name of the LAMMPS potential based on the NIST database and the OpenKIM database
+        potential (str or pandas.DataFrame or pandas.Series): Name of the LAMMPS potential based on the NIST database
+            and the OpenKIM database, or a potential dataframe or series.
         calc_mode (str): select mode of calculation ["static", "md", "minimize", "vcsgc"]
         calc_kwargs (dict): key-word arguments for the calculate function, the input parameters depend on the calc_mode:
           "static": No parameters
@@ -172,7 +173,7 @@ def lammps_file_interface_function(
 
 def _prepare_calculation(
     structure: Atoms,
-    potential: str,
+    potential: str | pandas.DataFrame | pandas.Series,
     calc_mode: str = "static",
     calc_kwargs: dict | None = None,
     calc_dataclass: CalcMDInput | CalcMinimizeInput | None = None,
@@ -402,7 +403,10 @@ def _modify_input_dict(
     return lmp_str_lst
 
 
-def _get_potential(potential, resource_path: str | None = None):
+def _get_potential(
+    potential: str | pandas.DataFrame | pandas.Series,
+    resource_path: str | None = None,
+):
     """
     Resolve a potential specification to LAMMPS input lines and species list.
 
